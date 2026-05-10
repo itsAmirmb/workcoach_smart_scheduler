@@ -1,0 +1,779 @@
+"""
+panel.py
+────────
+WorkCoach Management Panel — English version
+"""
+
+from datetime import datetime
+from PyQt5.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QDialog, QLineEdit, QSpinBox,
+    QComboBox, QDateTimeEdit, QTextEdit, QFormLayout,
+    QTabWidget, QCheckBox, QDoubleSpinBox, QMessageBox,
+    QFrame, QGroupBox, QScrollArea, QProgressBar,
+    QInputDialog, QListWidget, QListWidgetItem,
+    QAbstractItemView,
+)
+from PyQt5.QtCore import Qt, QDateTime
+from PyQt5.QtGui import QFont, QColor
+from db_manager import DatabaseManager
+from smart_scheduler import SmartScheduler
+
+
+PRIORITY_MAP    = {1:"🟢 Low", 2:"🔵 Medium", 3:"🟠 High", 4:"🔴 Urgent"}
+PRIORITY_COLORS = {1:"#a6e3a1", 2:"#89b4fa", 3:"#fab387", 4:"#f38ba8"}
+STATUS_MAP      = {"todo":("⏳","#7f849c"), "in_progress":("🔄","#89b4fa"), "done":("✅","#a6e3a1")}
+GROUP_ACCENT_COLORS = [
+    "#89b4fa","#a6e3a1","#fab387","#f38ba8",
+    "#cba6f7","#94e2d5","#f9e2af","#eba0ac",
+]
+
+DARK_MSG = """
+    QMessageBox,QDialog,QInputDialog{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';}
+    QLabel{background:transparent;color:#cdd6f4;}
+    QLineEdit,QSpinBox,QComboBox{background:#313244;color:#cdd6f4;
+        border:1px solid #45475a;border-radius:6px;padding:4px;}
+    QPushButton{background:#313244;color:#cdd6f4;border:none;border-radius:6px;padding:6px 16px;}
+    QPushButton:hover{background:#45475a;}
+    QPushButton:default{background:#89b4fa;color:#1e1e2e;font-weight:bold;}
+"""
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Task Row Widget
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TaskRowWidget(QFrame):
+
+    def __init__(self, task: dict, panel: "ManagementPanel"):
+        super().__init__()
+        self.task  = task
+        self.panel = panel
+        self.setObjectName("task_row")
+        self._build()
+
+    def _build(self):
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 10, 12, 10)
+        layout.setSpacing(0)
+
+        task    = self.task
+        tid     = task["id"]
+        now     = datetime.now()
+        is_done = task.get("status") == "done"
+
+        info_col = QVBoxLayout(); info_col.setSpacing(4)
+
+        # Row 1: status icon + title + priority
+        row1 = QHBoxLayout(); row1.setSpacing(8)
+        status_icon, _ = STATUS_MAP.get(task.get("status","todo"), ("⏳","#7f849c"))
+        lbl_s = QLabel(status_icon); lbl_s.setFixedWidth(20); row1.addWidget(lbl_s)
+
+        lbl_title = QLabel(task["title"])
+        if is_done:
+            lbl_title.setStyleSheet("font-size:13px;font-weight:bold;color:#45475a;text-decoration:line-through;")
+        else:
+            lbl_title.setStyleSheet("font-size:13px;font-weight:bold;color:#cdd6f4;")
+        row1.addWidget(lbl_title); row1.addStretch()
+
+        pri   = task.get("priority",2); color = PRIORITY_COLORS.get(pri,"#89b4fa")
+        lbl_p = QLabel(PRIORITY_MAP.get(pri,"")); lbl_p.setStyleSheet(f"color:{color};font-size:11px;")
+        row1.addWidget(lbl_p)
+        info_col.addLayout(row1)
+
+        # Row 2: meta info
+        row2 = QHBoxLayout(); row2.setSpacing(14); row2.addSpacing(28)
+        est  = task.get("estimated_minutes",0)
+        prog = task.get("progress_percent",0)
+        act  = task.get("actual_minutes",0)
+
+        lbl_est = QLabel(f"⏱ {est}m" + (f"  ·  actual:{act}m" if act else ""))
+        lbl_est.setObjectName("task_meta"); row2.addWidget(lbl_est)
+
+        pb = QProgressBar(); pb.setRange(0,100); pb.setValue(prog)
+        pb.setTextVisible(False); pb.setFixedSize(80,6); pb.setObjectName("task_prog_bar")
+        row2.addWidget(pb)
+
+        lbl_prog = QLabel(f"{prog}%"); lbl_prog.setObjectName("task_meta"); row2.addWidget(lbl_prog)
+
+        dl_str = task.get("deadline","")
+        if dl_str:
+            try:
+                dl      = datetime.fromisoformat(dl_str)
+                is_late = dl < now and not is_done
+                lbl_dl  = QLabel(f"📅 {dl.strftime('%y/%m/%d %H:%M')}")
+                lbl_dl.setStyleSheet(f"color:{'#f38ba8' if is_late else '#7f849c'};font-size:11px;")
+                row2.addWidget(lbl_dl)
+            except Exception:
+                pass
+
+        notes = task.get("notes","").strip()
+        if notes:
+            lbl_n = QLabel(f"📝 {notes[:36]}{'…' if len(notes)>36 else ''}")
+            lbl_n.setObjectName("task_meta"); row2.addWidget(lbl_n)
+
+        row2.addStretch()
+        info_col.addLayout(row2)
+        layout.addLayout(info_col)
+
+        # Action buttons
+        btn_col = QHBoxLayout(); btn_col.setSpacing(4)
+        def _btn(icon,tip):
+            b = QPushButton(icon); b.setFixedSize(30,28)
+            b.setToolTip(tip); b.setObjectName("task_action_btn"); return b
+
+        btn_edit = _btn("✏️","Edit"); btn_edit.clicked.connect(lambda: self.panel._open_edit_dialog(tid))
+
+        if is_done:
+            btn_rv = _btn("↩️","Revert to In Progress")
+            btn_rv.clicked.connect(lambda: self.panel._revert_task(tid))
+            btn_col.addWidget(btn_edit); btn_col.addWidget(btn_rv)
+        else:
+            btn_done = _btn("✅","Mark Done")
+            btn_done.clicked.connect(lambda: self.panel._mark_done(tid))
+            btn_col.addWidget(btn_edit); btn_col.addWidget(btn_done)
+
+        btn_del = _btn("🗑️","Delete"); btn_del.clicked.connect(lambda: self.panel._delete_task(tid))
+        btn_col.addWidget(btn_del)
+        layout.addLayout(btn_col)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Category Group Widget
+# ══════════════════════════════════════════════════════════════════════════════
+
+class CategoryGroupWidget(QWidget):
+
+    def __init__(self, category:str, tasks:list, panel:"ManagementPanel",
+                 accent_color:str="#89b4fa", expanded:bool=True):
+        super().__init__()
+        self.category     = category
+        self.tasks        = tasks
+        self.panel        = panel
+        self.accent_color = accent_color
+        self._expanded    = expanded
+        self._build()
+
+    def _build(self):
+        main = QVBoxLayout(self); main.setContentsMargins(0,0,0,6); main.setSpacing(0)
+
+        # Header
+        self.header = QFrame(); self.header.setObjectName("group_header")
+        self.header.setCursor(Qt.PointingHandCursor)
+        self.header.setStyleSheet(
+            f"QFrame#group_header{{background:#252535;border-radius:10px;"
+            f"border-left:4px solid {self.accent_color};}}"
+            f"QFrame#group_header:hover{{background:#2a2a40;}}"
+        )
+        h = QHBoxLayout(self.header); h.setContentsMargins(14,10,10,10); h.setSpacing(10)
+
+        self.lbl_arrow = QLabel("▼" if self._expanded else "▶")
+        self.lbl_arrow.setStyleSheet(f"color:{self.accent_color};font-size:12px;background:transparent;")
+        self.lbl_arrow.setFixedWidth(16); h.addWidget(self.lbl_arrow)
+
+        lbl_name = QLabel(self.category)
+        lbl_name.setStyleSheet(f"font-size:14px;font-weight:bold;color:{self.accent_color};background:transparent;")
+        h.addWidget(lbl_name); h.addStretch()
+
+        stats = self._calc_stats()
+        for text in [f"📌 {stats['done']}/{stats['total']}",
+                     f"⏱ {stats['total_minutes']//60}h{stats['total_minutes']%60}m"]:
+            lbl = QLabel(text)
+            lbl.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
+            h.addWidget(lbl)
+
+        pb = QProgressBar(); pb.setRange(0,100); pb.setValue(stats["group_progress"])
+        pb.setTextVisible(False); pb.setFixedSize(60,6)
+        pb.setStyleSheet(
+            f"QProgressBar{{background:#313244;border-radius:3px;}}"
+            f"QProgressBar::chunk{{background:{self.accent_color};border-radius:3px;}}"
+        )
+        h.addWidget(pb)
+
+        lbl_pct = QLabel(f"{stats['group_progress']}%")
+        lbl_pct.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;"); lbl_pct.setFixedWidth(32)
+        h.addWidget(lbl_pct)
+
+        # Group action buttons
+        for icon, tip, slot in [
+            ("➕", f"Add task to '{self.category}'", lambda: self.panel._open_add_dialog(preset_category=self.category)),
+            ("✏️", "Rename group",   lambda: self.panel._rename_category(self.category)),
+            ("🗑️", "Delete group",   lambda: self.panel._delete_category(self.category)),
+        ]:
+            btn = QPushButton(icon); btn.setFixedSize(28,28)
+            btn.setObjectName("group_btn_danger" if icon=="🗑️" else "group_btn")
+            btn.setToolTip(tip); btn.clicked.connect(slot); h.addWidget(btn)
+
+        main.addWidget(self.header)
+
+        # Content
+        self.content = QWidget()
+        self.content.setStyleSheet("background:transparent;")
+        cl = QVBoxLayout(self.content); cl.setContentsMargins(8,4,0,0); cl.setSpacing(3)
+        for task in self.tasks:
+            cl.addWidget(TaskRowWidget(task, self.panel))
+
+        btn_add = QPushButton(f"  ➕  Add task to '{self.category}'")
+        btn_add.setObjectName("btn_inline_add"); btn_add.setCursor(Qt.PointingHandCursor)
+        btn_add.clicked.connect(lambda: self.panel._open_add_dialog(preset_category=self.category))
+        cl.addWidget(btn_add)
+
+        self.content.setVisible(self._expanded)
+        main.addWidget(self.content)
+        self.header.mousePressEvent = lambda e: self._toggle()
+
+    def _toggle(self):
+        self._expanded = not self._expanded
+        self.lbl_arrow.setText("▼" if self._expanded else "▶")
+        self.content.setVisible(self._expanded)
+
+    def expand(self):   self._expanded=True;  self.lbl_arrow.setText("▼"); self.content.setVisible(True)
+    def collapse(self): self._expanded=False; self.lbl_arrow.setText("▶"); self.content.setVisible(False)
+
+    def _calc_stats(self) -> dict:
+        total   = len(self.tasks)
+        done    = sum(1 for t in self.tasks if t.get("status")=="done")
+        est_min = sum(t.get("estimated_minutes",0) for t in self.tasks if t.get("status")!="done")
+        avg_pg  = int(sum(t.get("progress_percent",0) for t in self.tasks) / max(total,1))
+        return {"total":total,"done":done,"total_minutes":est_min,"group_progress":avg_pg}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Category Manager Dialog
+# ══════════════════════════════════════════════════════════════════════════════
+
+class CategoryManagerDialog(QDialog):
+
+    def __init__(self, db: DatabaseManager, parent=None):
+        super().__init__(parent)
+        self.db = db
+        self.setWindowTitle("📦 Manage Categories")
+        self.setMinimumSize(500, 420)
+        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
+        self._build(); self._apply_style(); self._load()
+
+    def _build(self):
+        main = QVBoxLayout(self); main.setContentsMargins(20,20,20,20); main.setSpacing(12)
+
+        title = QLabel("Defined Categories"); title.setStyleSheet("font-size:15px;font-weight:bold;color:#cdd6f4;")
+        main.addWidget(title)
+
+        self.list_widget = QListWidget(); self.list_widget.setObjectName("cat_list")
+        self.list_widget.setSelectionMode(QAbstractItemView.SingleSelection)
+        main.addWidget(self.list_widget)
+
+        btn_row = QHBoxLayout()
+        btn_new    = QPushButton("➕ New Category"); btn_new.setObjectName("btn_primary");    btn_new.clicked.connect(self._new_category)
+        btn_rename = QPushButton("✏️ Rename");       btn_rename.setObjectName("btn_secondary"); btn_rename.clicked.connect(self._rename_selected)
+        btn_del    = QPushButton("🗑️ Delete");       btn_del.setObjectName("btn_danger");      btn_del.clicked.connect(self._delete_selected)
+        btn_close  = QPushButton("Close");           btn_close.setObjectName("btn_secondary"); btn_close.clicked.connect(self.accept)
+
+        for b in (btn_new, btn_rename, btn_del): btn_row.addWidget(b)
+        btn_row.addStretch(); btn_row.addWidget(btn_close)
+        main.addLayout(btn_row)
+
+    def _load(self):
+        self.list_widget.clear()
+        tasks = self.db.get_all_tasks()
+        all_cats = self.db.get_categories()
+        cats: dict = {c: [] for c in all_cats}
+        for t in tasks:
+            cat = t.get("category") or "General"
+            cats.setdefault(cat, []).append(t)
+
+        for cat in sorted(cats.keys()):
+            ts      = cats[cat]
+            done    = sum(1 for t in ts if t.get("status")=="done")
+            pending = len(ts)-done
+            suffix  = f"{pending} pending  ·  {done} done" if ts else "empty"
+            item = QListWidgetItem(f"  {cat}   —   {suffix}")
+            item.setData(Qt.UserRole, cat)
+            self.list_widget.addItem(item)
+
+    def _selected_cat(self):
+        item = self.list_widget.currentItem()
+        return item.data(Qt.UserRole) if item else None
+
+    def _new_category(self):
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg.setWindowTitle("New Category"); dlg.setLabelText("Category name:")
+        dlg.setTextValue("")
+        if not dlg.exec_(): return
+        name = dlg.textValue().strip()
+        if not name: return
+        if name in self.db.get_categories():
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Duplicate"); mb.setText(f"Category '{name}' already exists"); mb.exec_(); return
+        self.db.add_category(name)
+        self._load()
+        for i in range(self.list_widget.count()):
+            if self.list_widget.item(i).data(Qt.UserRole) == name:
+                self.list_widget.setCurrentRow(i); break
+
+    def _rename_selected(self):
+        cat = self._selected_cat()
+        if not cat:
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Select"); mb.setText("Please select a category first"); mb.exec_(); return
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg.setWindowTitle("Rename Category"); dlg.setLabelText(f"New name for '{cat}':")
+        dlg.setTextValue(cat)
+        if not dlg.exec_(): return
+        new_name = dlg.textValue().strip()
+        if new_name and new_name != cat:
+            self.db.rename_category(cat, new_name)
+            self._load()
+
+    def _delete_selected(self):
+        cat = self._selected_cat()
+        if not cat:
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Select"); mb.setText("Please select a category first"); mb.exec_(); return
+
+        tasks_in_cat = [t for t in self.db.get_all_tasks() if t.get("category")==cat]
+        choices      = ["❌ Delete all tasks in this group", "📦 Move tasks to 'General'"]
+
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg.setWindowTitle("Delete Category")
+        dlg.setLabelText(f"Category '{cat}' has {len(tasks_in_cat)} tasks.\nWhat should happen?")
+        dlg.setComboBoxItems(choices); dlg.setComboBoxEditable(False)
+        if not dlg.exec_(): return
+        choice = dlg.textValue()
+
+        if choice == choices[0]:
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Confirm"); mb.setStandardButtons(QMessageBox.Yes|QMessageBox.No)
+            mb.setText(f"Delete all {len(tasks_in_cat)} tasks?")
+            if mb.exec_() == QMessageBox.Yes:
+                for t in tasks_in_cat: self.db.delete_task(t["id"])
+                self.db.remove_category(cat)
+        else:
+            for t in tasks_in_cat: self.db.update_task(t["id"], category="General")
+            self.db.remove_category(cat)
+        self._load()
+
+    def _apply_style(self):
+        self.setStyleSheet("""
+            QDialog,QWidget{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';}
+            QLabel{background:transparent;color:#cdd6f4;}
+            QListWidget#cat_list{background:#181825;border:1px solid #313244;
+                border-radius:8px;color:#cdd6f4;font-size:13px;padding:4px;}
+            QListWidget#cat_list::item{padding:10px 8px;border-radius:6px;}
+            QListWidget#cat_list::item:selected{background:#313244;color:#89b4fa;}
+            QListWidget#cat_list::item:hover{background:#252535;}
+            QPushButton#btn_primary{background:#89b4fa;color:#1e1e2e;border:none;
+                border-radius:8px;padding:8px 16px;font-weight:bold;}
+            QPushButton#btn_primary:hover{background:#b4d0fa;}
+            QPushButton#btn_secondary{background:#313244;color:#cdd6f4;border:none;
+                border-radius:8px;padding:8px 14px;}
+            QPushButton#btn_secondary:hover{background:#45475a;}
+            QPushButton#btn_danger{background:#f38ba822;color:#f38ba8;
+                border:1px solid #f38ba844;border-radius:8px;padding:8px 14px;}
+            QPushButton#btn_danger:hover{background:#f38ba844;}
+        """)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Management Panel
+# ══════════════════════════════════════════════════════════════════════════════
+
+class ManagementPanel(QMainWindow):
+
+    def __init__(self, db: DatabaseManager, scheduler: SmartScheduler = None):
+        super().__init__()
+        self.db        = db
+        self.scheduler = scheduler or SmartScheduler(db)
+        self._group_widgets: list = []
+
+        self.setWindowTitle("WorkCoach — Management Panel")
+        self.setMinimumSize(920, 640)
+        self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
+
+        tabs = QTabWidget()
+        tabs.addTab(self._build_tasks_tab(),    "📋 Tasks")
+        tabs.addTab(self._build_stats_tab(),    "📊 Stats")
+        tabs.addTab(self._build_settings_tab(), "⚙️ Settings")
+        self.setCentralWidget(tabs)
+        self._apply_style()
+
+    # ── Tasks Tab ─────────────────────────────────────────────────────────────
+
+    def _build_tasks_tab(self) -> QWidget:
+        w = QWidget(); outer = QVBoxLayout(w)
+        outer.setContentsMargins(16,16,16,16); outer.setSpacing(10)
+
+        toolbar = QHBoxLayout(); toolbar.setSpacing(8)
+        def tb(label, primary=False):
+            b = QPushButton(label); b.setObjectName("btn_primary" if primary else "btn_secondary"); return b
+
+        btn_add      = tb("➕ New Task", True)
+        btn_cat_mgr  = tb("📦 Manage Categories")
+        btn_refresh  = tb("🔄")
+        btn_progress = tb("✏️ Edit Progress")
+        btn_expand   = tb("⊞ Expand All")
+        btn_collapse = tb("⊟ Collapse All")
+
+        btn_add.clicked.connect(lambda: self._open_add_dialog())
+        btn_cat_mgr.clicked.connect(self._open_category_manager)
+        btn_refresh.clicked.connect(self._load_tasks)
+        btn_progress.clicked.connect(self._open_progress_edit)
+        btn_expand.clicked.connect(lambda: [g.expand() for g in self._group_widgets])
+        btn_collapse.clicked.connect(lambda: [g.collapse() for g in self._group_widgets])
+
+        for b in (btn_add, btn_cat_mgr, btn_refresh, btn_progress, btn_expand, btn_collapse):
+            toolbar.addWidget(b)
+        toolbar.addStretch()
+        outer.addLayout(toolbar)
+
+        self.lbl_overview = QLabel(""); self.lbl_overview.setObjectName("overview_bar")
+        outer.addWidget(self.lbl_overview)
+
+        scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
+        self._groups_container = QWidget()
+        self._groups_container.setStyleSheet("background:transparent;")
+        self._groups_layout    = QVBoxLayout(self._groups_container)
+        self._groups_layout.setSpacing(8); self._groups_layout.setContentsMargins(0,0,4,0)
+        self._groups_layout.addStretch()
+        scroll.setWidget(self._groups_container); outer.addWidget(scroll)
+
+        self._load_tasks()
+        return w
+
+    def _load_tasks(self):
+        self._group_widgets.clear()
+        while self._groups_layout.count() > 1:
+            item = self._groups_layout.takeAt(0)
+            if item.widget(): item.widget().deleteLater()
+
+        tasks  = self.db.get_all_tasks()
+        groups: dict = {c: [] for c in self.db.get_categories()}
+        for t in tasks:
+            cat = t.get("category") or "General"
+            groups.setdefault(cat, []).append(t)
+
+        def gsort(item):
+            cat, ts = item
+            return (0 if any(t.get("status")!="done" for t in ts) else 1, cat)
+
+        for idx, (cat, cat_tasks) in enumerate(sorted(groups.items(), key=gsort)):
+            color        = GROUP_ACCENT_COLORS[idx % len(GROUP_ACCENT_COLORS)]
+            sorted_tasks = sorted(cat_tasks, key=lambda t: (1 if t.get("status")=="done" else 0, -(t.get("priority",2))))
+            grp = CategoryGroupWidget(cat, sorted_tasks, self, accent_color=color)
+            self._group_widgets.append(grp)
+            self._groups_layout.insertWidget(self._groups_layout.count()-1, grp)
+
+        total   = len(tasks)
+        pending = sum(1 for t in tasks if t.get("status")!="done")
+        mins    = sum(t.get("estimated_minutes",0) for t in tasks if t.get("status")!="done")
+        h, m    = divmod(mins, 60)
+        self.lbl_overview.setText(
+            f"📦 {len(groups)} groups  ·  📌 {pending} pending  ·  "
+            f"✅ {total-pending} done  ·  ⏱ {h}h {m}m remaining"
+        )
+
+    # ── Task actions ──────────────────────────────────────────────────────────
+
+    def _open_add_dialog(self, preset_category:str=""):
+        dlg = TaskDialog(self.db, preset_category=preset_category, parent=self)
+        if dlg.exec_() == QDialog.Accepted: self._load_tasks()
+
+    def _open_edit_dialog(self, task_id:str):
+        dlg = TaskDialog(self.db, task_id=task_id, parent=self)
+        if dlg.exec_() == QDialog.Accepted: self._load_tasks()
+
+    def _delete_task(self, task_id:str):
+        task = self.db.get_task_by_id(task_id)
+        if not task: return
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Delete Task"); mb.setStandardButtons(QMessageBox.Yes|QMessageBox.No)
+        mb.setText(f"Delete task '{task['title']}'?")
+        if mb.exec_() == QMessageBox.Yes:
+            self.db.delete_task(task_id); self._load_tasks()
+
+    def _mark_done(self, task_id:str):
+        self.db.mark_done(task_id); self._load_tasks()
+
+    def _revert_task(self, task_id:str):
+        task = self.db.get_task_by_id(task_id)
+        if not task: return
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg.setWindowTitle("Revert Task")
+        dlg.setLabelText(f"Task: '{task['title']}'\nSet current progress % (0–99):")
+        dlg.setIntRange(0,99); dlg.setIntValue(task.get("progress_percent",80))
+        if dlg.exec_():
+            self.db.update_task(task_id, status="in_progress",
+                                progress_percent=dlg.intValue(), completed_at=None)
+            self._load_tasks()
+
+    def _open_progress_edit(self):
+        from session_review import SessionReviewDialog
+        dlg = SessionReviewDialog(self.db, worked_task_ids=None, parent=self,
+            title="✏️ Edit Task Progress", subtitle="Adjust progress for any task")
+        dlg.exec_(); self._load_tasks()
+
+    # ── Category actions ──────────────────────────────────────────────────────
+
+    def _open_category_manager(self):
+        dlg = CategoryManagerDialog(self.db, parent=self)
+        dlg.exec_(); self._load_tasks()
+
+    def _rename_category(self, old_name:str):
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg.setWindowTitle("Rename Category"); dlg.setLabelText(f"New name for '{old_name}':")
+        dlg.setTextValue(old_name)
+        if dlg.exec_():
+            new_name = dlg.textValue().strip()
+            if new_name and new_name != old_name:
+                self.db.rename_category(old_name, new_name); self._load_tasks()
+
+    def _delete_category(self, cat_name:str):
+        tasks_in_cat = [t for t in self.db.get_all_tasks() if t.get("category")==cat_name]
+        choices      = ["❌ Delete all tasks", "📦 Move to 'General'"]
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg.setWindowTitle("Delete Category")
+        dlg.setLabelText(f"Category '{cat_name}' — {len(tasks_in_cat)} tasks\nWhat should happen?")
+        dlg.setComboBoxItems(choices); dlg.setComboBoxEditable(False)
+        if not dlg.exec_(): return
+        choice = dlg.textValue()
+        if choice == choices[0]:
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Confirm Delete"); mb.setStandardButtons(QMessageBox.Yes|QMessageBox.No)
+            mb.setText(f"Delete all {len(tasks_in_cat)} tasks?")
+            if mb.exec_() == QMessageBox.Yes:
+                for t in tasks_in_cat: self.db.delete_task(t["id"])
+                self.db.remove_category(cat_name)
+        else:
+            for t in tasks_in_cat: self.db.update_task(t["id"], category="General")
+            self.db.remove_category(cat_name)
+        self._load_tasks()
+
+    # ── Stats Tab ─────────────────────────────────────────────────────────────
+
+    def _build_stats_tab(self) -> QWidget:
+        w = QWidget(); layout = QVBoxLayout(w)
+        layout.setContentsMargins(16,16,16,16); layout.setSpacing(12)
+        btn_row_top = QHBoxLayout()
+        btn_r = QPushButton("🔄 Recalculate"); btn_r.setObjectName("btn_secondary")
+        btn_r.clicked.connect(self._load_stats)
+        btn_analysis = QPushButton("📊 Full Analysis"); btn_analysis.setObjectName("btn_primary")
+        btn_analysis.clicked.connect(self._open_analysis)
+        btn_setup = QPushButton("⚙️ Work Preferences"); btn_setup.setObjectName("btn_secondary")
+        btn_setup.clicked.connect(self._open_setup)
+        btn_row_top.addWidget(btn_r); btn_row_top.addWidget(btn_analysis); btn_row_top.addWidget(btn_setup); btn_row_top.addStretch()
+        layout.addLayout(btn_row_top)
+        self.lbl_workload  = QLabel(); self.lbl_workload.setWordWrap(True);  self.lbl_workload.setObjectName("lbl_stats")
+        self.lbl_deadlines = QLabel(); self.lbl_deadlines.setWordWrap(True); self.lbl_deadlines.setObjectName("lbl_stats")
+        layout.addWidget(self.lbl_workload); layout.addWidget(self.lbl_deadlines)
+        layout.addStretch(); self._load_stats(); return w
+
+    def _open_analysis(self):
+        from planner_setup_dialog import RecommendationDialog
+        result = self.scheduler.build_full_schedule()
+        RecommendationDialog(result, parent=self).exec_()
+
+    def _open_setup(self):
+        from planner_setup_dialog import PlannerSetupDialog
+        PlannerSetupDialog(self.db, parent=self).exec_()
+
+    def _load_stats(self):
+        self.lbl_workload.setText(self.scheduler.get_workload_message())
+        feasibility = self.scheduler.deadline_feasibility()
+        if not feasibility:
+            self.lbl_deadlines.setText("No tasks to review"); return
+        lines = ["━━━ Deadline Status ━━━"]
+        for item in feasibility:
+            icon = "✅" if item["feasible"] else "❌"
+            dl   = item["deadline"][:16].replace("T"," ")
+            line = f"{icon} {item['task_title'][:30]}  ·  {dl}"
+            if not item["feasible"]:
+                h2,m2 = divmod(item["shortage_min"],60)
+                line += f"  ·  shortage: {h2}h {m2}m"
+            lines.append(line)
+        self.lbl_deadlines.setText("\n".join(lines))
+
+    # ── Settings Tab ──────────────────────────────────────────────────────────
+
+    def _build_settings_tab(self) -> QWidget:
+        w = QWidget(); layout = QVBoxLayout(w)
+        layout.setContentsMargins(16,16,16,16); layout.setSpacing(16)
+        cfg = self.db.get_config()
+
+        grp_t = QGroupBox("⏱️ Timing"); form = QFormLayout(grp_t)
+        self.spin_work  = QSpinBox(); self.spin_work.setRange(5,120);  self.spin_work.setSuffix(" min")
+        self.spin_short = QSpinBox(); self.spin_short.setRange(1,30);  self.spin_short.setSuffix(" min")
+        self.spin_long  = QSpinBox(); self.spin_long.setRange(5,60);   self.spin_long.setSuffix(" min")
+        self.spin_after = QSpinBox(); self.spin_after.setRange(1,10)
+        self.spin_work.setValue(cfg.get("work_slot_minutes",25))
+        self.spin_short.setValue(cfg.get("short_break_minutes",5))
+        self.spin_long.setValue(cfg.get("long_break_minutes",20))
+        self.spin_after.setValue(cfg.get("slots_before_long_break",4))
+        form.addRow("Work slot duration:", self.spin_work)
+        form.addRow("Short break:", self.spin_short)
+        form.addRow("Long break:", self.spin_long)
+        form.addRow("Slots before long break:", self.spin_after)
+        layout.addWidget(grp_t)
+
+        grp_h = QGroupBox("📅 Work Hours"); form2 = QFormLayout(grp_h)
+        self.spin_hours = QDoubleSpinBox(); self.spin_hours.setRange(1,16)
+        self.spin_hours.setSuffix(" h"); self.spin_hours.setSingleStep(0.5); self.spin_hours.setDecimals(1)
+        self.spin_hours.setValue(float(cfg.get("work_hours_per_day", 8)))
+        form2.addRow("Work hours per day:", self.spin_hours)
+        layout.addWidget(grp_h)
+
+        grp_ui = QGroupBox("🎨 Appearance & Sound"); form3 = QFormLayout(grp_ui)
+        self.chk_sound    = QCheckBox("Enabled"); self.chk_sound.setChecked(cfg.get("sound_enabled",True))
+        self.spin_opacity = QDoubleSpinBox(); self.spin_opacity.setRange(0.3,1.0); self.spin_opacity.setSingleStep(0.05)
+        self.spin_opacity.setValue(cfg.get("widget_opacity",0.92))
+        self.chk_learning = QCheckBox("Enabled"); self.chk_learning.setChecked(cfg.get("learning_enabled",True))
+        form3.addRow("Notification sound:", self.chk_sound)
+        form3.addRow("Widget opacity:", self.spin_opacity)
+        form3.addRow("Learn from history:", self.chk_learning)
+        layout.addWidget(grp_ui)
+
+        btn_s = QPushButton("💾 Save Settings"); btn_s.setObjectName("btn_primary")
+        btn_s.clicked.connect(self._save_settings)
+        layout.addWidget(btn_s, alignment=Qt.AlignLeft); layout.addStretch(); return w
+
+    def _save_settings(self):
+        self.db.update_config(
+            work_slot_minutes=self.spin_work.value(), short_break_minutes=self.spin_short.value(),
+            long_break_minutes=self.spin_long.value(), slots_before_long_break=self.spin_after.value(),
+            work_hours_per_day=self.spin_hours.value(), sound_enabled=self.chk_sound.isChecked(),
+            widget_opacity=self.spin_opacity.value(), learning_enabled=self.chk_learning.isChecked(),
+        )
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Saved"); mb.setText("Settings saved ✅"); mb.exec_()
+
+    def _apply_style(self):
+        self.setStyleSheet("""
+            QMainWindow,QWidget{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';font-size:13px;}
+            QTabWidget::pane{border:1px solid #313244;border-radius:6px;}
+            QTabBar::tab{background:#313244;color:#a6adc8;padding:8px 20px;border-radius:4px;margin-right:2px;}
+            QTabBar::tab:selected{background:#45475a;color:#cdd6f4;}
+            QLabel#overview_bar{background:#181825;border-radius:8px;padding:8px 14px;color:#a6adc8;font-size:12px;}
+            QFrame#task_row{background:#1e1e2e;border-radius:8px;border:1px solid #2a2a3e;}
+            QFrame#task_row:hover{background:#252535;border-color:#313244;}
+            QPushButton#task_action_btn{background:transparent;color:#7f849c;border:none;border-radius:6px;font-size:14px;}
+            QPushButton#task_action_btn:hover{background:#313244;color:#cdd6f4;}
+            QLabel#task_meta{color:#7f849c;font-size:11px;background:transparent;}
+            QProgressBar#task_prog_bar{background:#313244;border-radius:3px;}
+            QProgressBar#task_prog_bar::chunk{background:#89b4fa;border-radius:3px;}
+            QPushButton#group_btn{background:transparent;color:#7f849c;border:none;border-radius:6px;font-size:13px;}
+            QPushButton#group_btn:hover{background:#313244;color:#cdd6f4;}
+            QPushButton#group_btn_danger{background:transparent;color:#7f849c;border:none;border-radius:6px;font-size:13px;}
+            QPushButton#group_btn_danger:hover{background:#f38ba822;color:#f38ba8;}
+            QPushButton#btn_inline_add{background:#1a2a1a;color:#a6e3a1;border:1px dashed #2a4a2a;
+                border-radius:8px;padding:7px;font-size:12px;text-align:left;margin-top:4px;}
+            QPushButton#btn_inline_add:hover{background:#213021;border-color:#a6e3a1;}
+            QPushButton#btn_primary{background:#89b4fa;color:#1e1e2e;border:none;border-radius:8px;padding:7px 16px;font-weight:bold;}
+            QPushButton#btn_primary:hover{background:#b4d0fa;}
+            QPushButton#btn_secondary{background:#313244;color:#cdd6f4;border:none;border-radius:8px;padding:7px 14px;}
+            QPushButton#btn_secondary:hover{background:#45475a;}
+            QGroupBox{border:1px solid #313244;border-radius:8px;margin-top:12px;padding:12px;color:#89b4fa;font-weight:bold;}
+            QGroupBox::title{subcontrol-origin:margin;left:10px;}
+            QSpinBox,QDoubleSpinBox,QLineEdit,QComboBox,QTextEdit,QDateTimeEdit{
+                background:#313244;color:#cdd6f4;border:1px solid #45475a;border-radius:6px;padding:5px;}
+            QLabel#lbl_stats{background:#181825;border-radius:8px;padding:12px;color:#cdd6f4;font-size:13px;}
+            QCheckBox{color:#cdd6f4;}
+            QScrollArea{background:transparent;border:none;}
+            QScrollBar:vertical{background:#181825;width:8px;border-radius:4px;}
+            QScrollBar::handle:vertical{background:#45475a;border-radius:4px;min-height:30px;}
+            QScrollBar::handle:vertical:hover{background:#585b70;}
+            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
+        """)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Task Dialog
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TaskDialog(QDialog):
+
+    def __init__(self, db:DatabaseManager, task_id:str=None, preset_category:str="", parent=None):
+        super().__init__(parent)
+        self.db   = db; self.task_id = task_id
+        self.task = db.get_task_by_id(task_id) if task_id else None
+        self.setWindowTitle("Edit Task" if self.task else "New Task")
+        self.setMinimumWidth(420)
+        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
+        self._build_ui(); self._apply_style()
+        if self.task: self._populate()
+        elif preset_category: self.inp_category.setCurrentText(preset_category)
+
+    def _build_ui(self):
+        layout = QFormLayout(self); layout.setSpacing(12); layout.setContentsMargins(20,20,20,20)
+
+        self.inp_title    = QLineEdit(); self.inp_title.setPlaceholderText("Task title")
+        self.inp_est      = QSpinBox();  self.inp_est.setRange(1,600); self.inp_est.setSuffix(" min"); self.inp_est.setValue(30)
+        self.inp_priority = QComboBox()
+        for k,v in {1:"🟢 Low",2:"🔵 Medium",3:"🟠 High",4:"🔴 Urgent"}.items():
+            self.inp_priority.addItem(v, k)
+        self.inp_priority.setCurrentIndex(1)
+
+        self.inp_deadline = QDateTimeEdit(QDateTime.currentDateTime())
+        self.inp_deadline.setDisplayFormat("yyyy/MM/dd  HH:mm"); self.inp_deadline.setCalendarPopup(True)
+
+        self.inp_category = QComboBox(); self.inp_category.setEditable(True)
+        self.inp_category.setPlaceholderText("Select or type group name...")
+        existing = sorted({t.get("category","General") or "General" for t in self.db.get_all_tasks()} |
+                          set(self.db.get_categories()))
+        for c in existing: self.inp_category.addItem(c)
+
+        self.inp_notes = QTextEdit(); self.inp_notes.setPlaceholderText("Notes (optional)"); self.inp_notes.setMaximumHeight(80)
+
+        layout.addRow("Title *:",      self.inp_title)
+        layout.addRow("Estimated *:",  self.inp_est)
+        layout.addRow("Priority:",     self.inp_priority)
+        layout.addRow("Deadline:",     self.inp_deadline)
+        layout.addRow("Category:",     self.inp_category)
+        layout.addRow("Notes:",        self.inp_notes)
+
+        btn_row = QHBoxLayout()
+        btn_cancel = QPushButton("Cancel"); btn_cancel.clicked.connect(self.reject)
+        btn_save   = QPushButton("💾 Save"); btn_save.setObjectName("btn_primary"); btn_save.clicked.connect(self._save)
+        btn_row.addWidget(btn_cancel); btn_row.addWidget(btn_save)
+        layout.addRow(btn_row)
+
+    def _populate(self):
+        t = self.task
+        self.inp_title.setText(t.get("title",""))
+        self.inp_est.setValue(t.get("estimated_minutes",30))
+        idx = self.inp_priority.findData(t.get("priority",2)); self.inp_priority.setCurrentIndex(idx)
+        try:
+            dt = QDateTime.fromString(t["deadline"][:16],"yyyy-MM-ddTHH:mm")
+            self.inp_deadline.setDateTime(dt)
+        except Exception: pass
+        cat = t.get("category","General")
+        ci  = self.inp_category.findText(cat)
+        if ci >= 0: self.inp_category.setCurrentIndex(ci)
+        else: self.inp_category.setCurrentText(cat)
+        self.inp_notes.setPlainText(t.get("notes",""))
+
+    def _save(self):
+        title = self.inp_title.text().strip()
+        if not title:
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Error"); mb.setText("Title cannot be empty"); mb.exec_(); return
+        deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
+        priority = self.inp_priority.currentData()
+        category = self.inp_category.currentText().strip() or "General"
+        if self.task_id:
+            self.db.update_task(self.task_id, title=title, estimated_minutes=self.inp_est.value(),
+                priority=priority, deadline=deadline, category=category,
+                notes=self.inp_notes.toPlainText().strip())
+        else:
+            self.db.add_task(title=title, estimated_minutes=self.inp_est.value(),
+                priority=priority, deadline=deadline, category=category,
+                notes=self.inp_notes.toPlainText().strip())
+        self.accept()
+
+    def _apply_style(self):
+        self.setStyleSheet("""
+            QDialog,QWidget{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';}
+            QLabel{background:transparent;color:#cdd6f4;}
+            QLineEdit,QSpinBox,QComboBox,QTextEdit,QDateTimeEdit{
+                background:#313244;color:#cdd6f4;border:1px solid #45475a;border-radius:6px;padding:5px;}
+            QPushButton{background:#313244;color:#cdd6f4;border:none;border-radius:8px;padding:8px 18px;}
+            QPushButton#btn_primary{background:#89b4fa;color:#1e1e2e;font-weight:bold;}
+            QPushButton#btn_primary:hover{background:#b4d0fa;}
+        """)

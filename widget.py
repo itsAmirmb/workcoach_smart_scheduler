@@ -1,0 +1,289 @@
+"""
+widget.py
+─────────
+Desktop widget — always on top, draggable
+Thread-safe via _Bridge (pyqtSignal)
+"""
+
+from PyQt5.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QProgressBar, QMessageBox,
+)
+from PyQt5.QtCore import Qt, QTimer, QPoint, pyqtSignal, QObject, QRectF
+from PyQt5.QtGui import QColor, QPainter, QPainterPath
+from db_manager import DatabaseManager
+from timer_engine import TimerEngine
+
+
+class _Bridge(QObject):
+    session_ended  = pyqtSignal()
+    state_changed  = pyqtSignal(str)
+    slot_completed = pyqtSignal()
+
+
+PRIORITY_COLORS = {1:"#a6e3a1", 2:"#89b4fa", 3:"#fab387", 4:"#f38ba8"}
+PRIORITY_LABELS = {1:"Low", 2:"Medium", 3:"High", 4:"Urgent"}
+
+DARK_MSG = """
+    QMessageBox { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
+    QLabel      { background:transparent; color:#cdd6f4; }
+    QPushButton { background:#313244; color:#cdd6f4; border:none;
+                  border-radius:6px; padding:6px 16px; }
+    QPushButton:hover { background:#45475a; }
+    QPushButton:default { background:#89b4fa; color:#1e1e2e; font-weight:bold; }
+"""
+
+
+class DesktopWidget(QWidget):
+
+    def __init__(self, db: DatabaseManager, engine: TimerEngine, panel_callback):
+        super().__init__()
+        self.db             = db
+        self.engine         = engine
+        self.panel_callback = panel_callback
+        self._drag_pos      = QPoint()
+
+        self._bridge = _Bridge()
+        self._bridge.session_ended.connect(self._show_review)
+        self._bridge.state_changed.connect(self._apply_state)
+        self._bridge.slot_completed.connect(self._play_sound)
+
+        self.engine.on_tick          = lambda e, t, s: None
+        self.engine.on_slot_complete = lambda c, n: self._bridge.slot_completed.emit()
+        self.engine.on_session_end   = lambda: self._bridge.session_ended.emit()
+        self.engine.on_state_change  = lambda s: self._bridge.state_changed.emit(s)
+
+        self._setup_window()
+        self._setup_ui()
+        self._apply_style()
+        self._load_position()
+
+        self._ui_timer = QTimer()
+        self._ui_timer.timeout.connect(self._refresh_ui)
+        self._ui_timer.start(500)
+        self._refresh_ui()
+
+    def _setup_window(self):
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DeleteOnClose, False)
+        self.setWindowOpacity(self.db.get_config().get("widget_opacity", 0.92))
+        self.setFixedWidth(300)
+
+    def _setup_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(8)
+
+        header = QHBoxLayout()
+        self.lbl_app = QLabel("⚡ WorkCoach")
+        self.lbl_app.setObjectName("lbl_app")
+        header.addWidget(self.lbl_app)
+        header.addStretch()
+
+        self.btn_order = QPushButton("📋")
+        self.btn_order.setFixedSize(28,28); self.btn_order.setObjectName("btn_icon")
+        self.btn_order.setToolTip("Slot order"); self.btn_order.clicked.connect(self._open_slot_order)
+        header.addWidget(self.btn_order)
+
+        self.btn_panel = QPushButton("☰")
+        self.btn_panel.setFixedSize(28,28); self.btn_panel.setObjectName("btn_icon")
+        self.btn_panel.setToolTip("Management panel"); self.btn_panel.clicked.connect(self.panel_callback)
+        header.addWidget(self.btn_panel)
+
+        self.btn_exit = QPushButton("✕")
+        self.btn_exit.setFixedSize(28,28); self.btn_exit.setObjectName("btn_exit")
+        self.btn_exit.setToolTip("Exit WorkCoach"); self.btn_exit.clicked.connect(self._confirm_exit)
+        header.addWidget(self.btn_exit)
+        layout.addLayout(header)
+
+        self.lbl_slot_type = QLabel("Ready?")
+        self.lbl_slot_type.setObjectName("lbl_slot_type"); self.lbl_slot_type.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.lbl_slot_type)
+
+        self.lbl_task = QLabel("Press Start to begin ↓")
+        self.lbl_task.setObjectName("lbl_task"); self.lbl_task.setAlignment(Qt.AlignCenter)
+        self.lbl_task.setWordWrap(True)
+        layout.addWidget(self.lbl_task)
+
+        self.lbl_priority = QLabel("")
+        self.lbl_priority.setObjectName("lbl_priority"); self.lbl_priority.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.lbl_priority)
+
+        self.lbl_timer = QLabel("--:--")
+        self.lbl_timer.setObjectName("lbl_timer"); self.lbl_timer.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.lbl_timer)
+
+        self.slot_progress = QProgressBar()
+        self.slot_progress.setObjectName("slot_progress"); self.slot_progress.setRange(0,100)
+        self.slot_progress.setValue(0); self.slot_progress.setTextVisible(False)
+        self.slot_progress.setFixedHeight(6)
+        layout.addWidget(self.slot_progress)
+
+        row_info = QHBoxLayout()
+        self.lbl_session_info = QLabel("0 / 0 slots"); self.lbl_session_info.setObjectName("lbl_small")
+        row_info.addWidget(self.lbl_session_info); row_info.addStretch()
+        self.lbl_next = QLabel(""); self.lbl_next.setObjectName("lbl_small")
+        row_info.addWidget(self.lbl_next)
+        layout.addLayout(row_info)
+
+        self.session_progress = QProgressBar()
+        self.session_progress.setObjectName("session_progress"); self.session_progress.setRange(0,100)
+        self.session_progress.setValue(0); self.session_progress.setTextVisible(False)
+        self.session_progress.setFixedHeight(4)
+        layout.addWidget(self.session_progress)
+
+        btn_row = QHBoxLayout(); btn_row.setSpacing(6)
+        self.btn_start = QPushButton("▶ Start"); self.btn_start.setObjectName("btn_start")
+        self.btn_start.clicked.connect(self._on_start)
+
+        self.btn_pause = QPushButton("⏸"); self.btn_pause.setObjectName("btn_ctrl")
+        self.btn_pause.setFixedWidth(40); self.btn_pause.clicked.connect(self._on_pause_resume)
+        self.btn_pause.setVisible(False)
+
+        self.btn_skip = QPushButton("⏭"); self.btn_skip.setObjectName("btn_ctrl")
+        self.btn_skip.setFixedWidth(40); self.btn_skip.clicked.connect(self.engine.skip_slot)
+        self.btn_skip.setVisible(False)
+
+        btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_pause); btn_row.addWidget(self.btn_skip)
+        layout.addLayout(btn_row)
+
+    def _refresh_ui(self):
+        slot  = self.engine.current_slot
+        state = self.engine.state
+
+        if state == "idle" or slot is None:
+            self.lbl_slot_type.setText("Ready?")
+            self.lbl_task.setText("All done! 🎉" if state == "finished" else "Press Start to begin ↓")
+            self.lbl_timer.setText("--:--"); self.lbl_priority.setText(""); self.slot_progress.setValue(0)
+            return
+
+        if slot["type"] == "work":
+            self.lbl_slot_type.setText(f"🔥 Work  ·  {slot.get('slot_of_task','')}")
+            self.lbl_task.setText(slot["task_title"] or "")
+            pri = slot.get("task_priority", 2); color = PRIORITY_COLORS.get(pri,"#89b4fa")
+            self.lbl_priority.setText(f"● Priority: {PRIORITY_LABELS.get(pri,'')}")
+            self.lbl_priority.setStyleSheet(f"color:{color}; font-size:11px;")
+        elif slot["type"] == "short_break":
+            self.lbl_slot_type.setText("☕ Short Break")
+            self.lbl_task.setText("Close your eyes, take a breath"); self.lbl_priority.setText("")
+        else:
+            self.lbl_slot_type.setText("🌿 Long Break")
+            self.lbl_task.setText("Stand up, walk around, drink water"); self.lbl_priority.setText("")
+
+        rem  = self.engine.remaining_seconds(); m, s = divmod(rem, 60)
+        self.lbl_timer.setText(f"{m:02d}:{s:02d}")
+
+        deadline_str = slot.get("deadline","")
+        if deadline_str and slot["type"] == "work":
+            try:
+                from datetime import datetime, date
+                if datetime.fromisoformat(deadline_str).date() == date.today():
+                    self.lbl_timer.setStyleSheet("font-size:42px;font-weight:bold;color:#f38ba8;")
+                else:
+                    self.lbl_timer.setStyleSheet("font-size:42px;font-weight:bold;color:#cdd6f4;")
+            except Exception:
+                pass
+
+        total_sec = slot["duration"] * 60
+        if total_sec > 0:
+            self.slot_progress.setValue(min(100, int(self.engine.elapsed_sec / total_sec * 100)))
+
+        prog = self.engine.session_progress()
+        self.session_progress.setValue(prog["percent"])
+        self.lbl_session_info.setText(f"Slot {prog['done_slots']+1} of {prog['total_slots']}")
+
+        nxt = self.engine.next_slot
+        if nxt:
+            label = nxt["task_title"] or ("Short break" if nxt["type"]=="short_break" else "Long break")
+            self.lbl_next.setText(f"Next: {label[:18]}")
+        else:
+            self.lbl_next.setText("")
+
+    def _show_review(self):
+        from session_review import SessionReviewDialog
+        dlg = SessionReviewDialog(self.db, self.engine.get_worked_tasks(), parent=self)
+        dlg.exec_(); self._refresh_ui()
+
+    def _apply_state(self, state: str):
+        is_idle = state in ("idle","finished")
+        self.btn_start.setVisible(is_idle)
+        self.btn_pause.setVisible(not is_idle); self.btn_skip.setVisible(not is_idle)
+        self.btn_pause.setText("▶" if state == "paused" else "⏸")
+
+    def _play_sound(self):
+        if not self.db.get_config().get("sound_enabled", True):
+            return
+        try:
+            import winsound; winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+        except Exception:
+            pass
+
+    def _on_start(self):     self.engine.start()
+    def _on_pause_resume(self):
+        if self.engine.state == "running": self.engine.pause()
+        else: self.engine.resume()
+
+    def _open_slot_order(self):
+        from slot_order_dialog import SlotOrderDialog
+        schedule = self.engine.schedule if self.engine.state in ("running","paused") \
+                   else self.engine.scheduler.build_schedule()
+        if not schedule:
+            from PyQt5.QtWidgets import QMessageBox
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Empty"); mb.setText("No tasks to display."); mb.exec_(); return
+        SlotOrderDialog(schedule, self.engine, parent=self).exec_()
+
+    def _confirm_exit(self):
+        mb = QMessageBox(self)
+        mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Exit WorkCoach")
+        mb.setText("Exit WorkCoach?")
+        mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        mb.setDefaultButton(QMessageBox.No)
+        if mb.exec_() == QMessageBox.Yes:
+            self.engine.stop()
+            from PyQt5.QtWidgets import QApplication
+            QApplication.instance().quit()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._drag_pos = e.globalPos() - self.frameGeometry().topLeft()
+    def mouseMoveEvent(self, e):
+        if e.buttons() == Qt.LeftButton:
+            self.move(e.globalPos() - self._drag_pos)
+    def mouseReleaseEvent(self, e):
+        pos = self.pos(); self.db.update_config(widget_position=[pos.x(), pos.y()])
+
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath(); path.addRoundedRect(QRectF(self.rect()), 16, 16)
+        p.fillPath(path, QColor(30, 30, 46, 230))
+
+    def _load_position(self):
+        pos = self.db.get_config().get("widget_position", [50, 50])
+        self.move(pos[0], pos[1])
+
+    def _apply_style(self):
+        self.setStyleSheet("""
+            QWidget { color:#cdd6f4; font-family:'Segoe UI'; }
+            QLabel#lbl_app      { font-size:12px; color:#89b4fa; font-weight:bold; }
+            QLabel#lbl_slot_type{ font-size:12px; color:#a6adc8; }
+            QLabel#lbl_task     { font-size:14px; font-weight:bold; color:#cdd6f4; }
+            QLabel#lbl_timer    { font-size:42px; font-weight:bold; color:#cdd6f4; }
+            QLabel#lbl_small    { font-size:10px; color:#7f849c; }
+            QPushButton#btn_start{background:#a6e3a1;color:#1e1e2e;border:none;
+                border-radius:8px;padding:8px;font-size:13px;font-weight:bold;}
+            QPushButton#btn_start:hover{background:#c9f0c5;}
+            QPushButton#btn_ctrl{background:#313244;color:#cdd6f4;border:none;
+                border-radius:8px;padding:8px;font-size:14px;}
+            QPushButton#btn_ctrl:hover{background:#45475a;}
+            QPushButton#btn_icon{background:transparent;color:#a6adc8;border:none;font-size:16px;}
+            QPushButton#btn_icon:hover{color:#cdd6f4;}
+            QPushButton#btn_exit{background:transparent;color:#7f849c;border:none;font-size:14px;}
+            QPushButton#btn_exit:hover{color:#f38ba8;}
+            QProgressBar#slot_progress{background:#313244;border-radius:3px;}
+            QProgressBar#slot_progress::chunk{background:#89b4fa;border-radius:3px;}
+            QProgressBar#session_progress{background:#313244;border-radius:2px;}
+            QProgressBar#session_progress::chunk{background:#a6e3a1;border-radius:2px;}
+        """)

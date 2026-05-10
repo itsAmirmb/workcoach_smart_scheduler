@@ -1,0 +1,162 @@
+"""
+db_manager.py
+─────────────
+JSON database management — read/write layer
+"""
+
+import json
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+DATA_DIR = Path(__file__).parent / "data"
+
+DEFAULT_CONFIG = {
+    "work_slot_minutes":        25,
+    "short_break_minutes":       5,
+    "long_break_minutes":       20,
+    "slots_before_long_break":   4,
+    "work_hours_per_day":        8,
+    "work_days":          [0,1,2,3,4],
+    "theme":                 "dark",
+    "widget_position":     [50, 50],
+    "widget_opacity":           0.92,
+    "sound_enabled":           True,
+    "notify_before_deadline":    30,
+    "learning_enabled":        True,
+    "categories":         ["General"],
+}
+
+
+class DatabaseManager:
+
+    def __init__(self):
+        DATA_DIR.mkdir(exist_ok=True)
+        self.tasks_path    = DATA_DIR / "tasks.json"
+        self.sessions_path = DATA_DIR / "sessions.json"
+        self.config_path   = DATA_DIR / "config.json"
+        self._init_files()
+
+    def _init_files(self):
+        if not self.tasks_path.exists():
+            self._write(self.tasks_path, [])
+        if not self.sessions_path.exists():
+            self._write(self.sessions_path, [])
+        if not self.config_path.exists():
+            self._write(self.config_path, DEFAULT_CONFIG)
+
+    @staticmethod
+    def _read(path: Path):
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    @staticmethod
+    def _write(path: Path, data):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+    # ── Tasks ─────────────────────────────────────────────────────────────────
+
+    def get_all_tasks(self) -> list:
+        return self._read(self.tasks_path)
+
+    def get_pending_tasks(self) -> list:
+        return [t for t in self.get_all_tasks() if t["status"] != "done"]
+
+    def get_task_by_id(self, task_id: str):
+        return next((t for t in self.get_all_tasks() if t["id"] == task_id), None)
+
+    def add_task(self, title: str, estimated_minutes: int, priority: int,
+                 deadline: str, category: str = "General", notes: str = "") -> dict:
+        tasks = self.get_all_tasks()
+        task = {
+            "id":                 str(uuid.uuid4())[:8],
+            "title":              title,
+            "estimated_minutes":  estimated_minutes,
+            "priority":           priority,
+            "deadline":           deadline,
+            "category":           category,
+            "notes":              notes,
+            "status":             "todo",
+            "progress_percent":   0,
+            "actual_minutes":     0,
+            "created_at":         datetime.now().isoformat(),
+        }
+        tasks.append(task)
+        self._write(self.tasks_path, tasks)
+        return task
+
+    def update_task(self, task_id: str, **kwargs) -> bool:
+        tasks = self.get_all_tasks()
+        for t in tasks:
+            if t["id"] == task_id:
+                t.update(kwargs)
+                t["updated_at"] = datetime.now().isoformat()
+                self._write(self.tasks_path, tasks)
+                return True
+        return False
+
+    def delete_task(self, task_id: str):
+        tasks = [t for t in self.get_all_tasks() if t["id"] != task_id]
+        self._write(self.tasks_path, tasks)
+
+    def mark_done(self, task_id: str, actual_minutes: int = 0):
+        self.update_task(task_id, status="done", progress_percent=100,
+                         actual_minutes=actual_minutes,
+                         completed_at=datetime.now().isoformat())
+
+    # ── Sessions ──────────────────────────────────────────────────────────────
+
+    def save_session(self, session: dict):
+        sessions = self._read(self.sessions_path)
+        session.setdefault("id", str(uuid.uuid4())[:8])
+        sessions.append(session)
+        self._write(self.sessions_path, sessions)
+
+    def get_sessions(self) -> list:
+        return self._read(self.sessions_path)
+
+    def get_last_session(self):
+        sessions = self.get_sessions()
+        return sessions[-1] if sessions else None
+
+    # ── Config ────────────────────────────────────────────────────────────────
+
+    def get_config(self) -> dict:
+        return self._read(self.config_path)
+
+    def update_config(self, **kwargs):
+        config = self.get_config()
+        config.update(kwargs)
+        self._write(self.config_path, config)
+
+    def reset_config(self):
+        self._write(self.config_path, DEFAULT_CONFIG)
+
+    # ── Categories ────────────────────────────────────────────────────────────
+
+    def get_categories(self) -> list:
+        cfg_cats  = set(self.get_config().get("categories", ["General"]))
+        task_cats = {t.get("category") or "General" for t in self.get_all_tasks()}
+        return sorted(cfg_cats | task_cats)
+
+    def add_category(self, name: str):
+        cats = self.get_config().get("categories", ["General"])
+        if name not in cats:
+            cats.append(name)
+            self.update_config(categories=cats)
+
+    def remove_category(self, name: str):
+        cats = self.get_config().get("categories", ["General"])
+        if name in cats and name != "General":
+            cats.remove(name)
+            self.update_config(categories=cats)
+
+    def rename_category(self, old_name: str, new_name: str):
+        cats = self.get_config().get("categories", ["General"])
+        if old_name in cats:
+            cats[cats.index(old_name)] = new_name
+            self.update_config(categories=cats)
+        for t in self.get_all_tasks():
+            if t.get("category") == old_name:
+                self.update_task(t["id"], category=new_name)
