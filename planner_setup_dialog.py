@@ -138,11 +138,19 @@ class PlannerSetupDialog(QDialog):
         self.spin_work_slot  = QSpinBox(); self.spin_work_slot.setRange(5, 90);  self.spin_work_slot.setSuffix(" min")
         self.spin_short_brk  = QSpinBox(); self.spin_short_brk.setRange(1, 20);  self.spin_short_brk.setSuffix(" min")
         self.spin_long_brk   = QSpinBox(); self.spin_long_brk.setRange(5, 60);   self.spin_long_brk.setSuffix(" min")
-        self.spin_long_after = QSpinBox(); self.spin_long_after.setRange(1, 8)
+        self.spin_long_after  = QSpinBox(); self.spin_long_after.setRange(1, 8)
+        self.spin_max_consec  = QSpinBox(); self.spin_max_consec.setRange(1, 6)
+        self.spin_max_consec.setToolTip(
+            "Max slots on the same task before switching\n"
+            "1 = always switch after 1 slot (high variety)\n"
+            "2 = classic strategic interleaving (recommended)\n"
+            "4+ = deep focus, minimal switching"
+        )
         f2.addRow("Work slot duration:", self.spin_work_slot)
         f2.addRow("Short break:", self.spin_short_brk)
         f2.addRow("Long break:", self.spin_long_brk)
         f2.addRow("Slots before long break:", self.spin_long_after)
+        f2.addRow("Max consecutive slots (same task):", self.spin_max_consec)
         form_layout.addWidget(grp_pomo)
 
         # ── Daily Variety ────────────────────────────────────────────────────
@@ -199,6 +207,7 @@ class PlannerSetupDialog(QDialog):
         self.spin_short_brk.setValue(p.short_break_min)
         self.spin_long_brk.setValue(p.long_break_min)
         self.spin_long_after.setValue(p.slots_before_long)
+        self.spin_max_consec.setValue(p.max_consecutive_slots)
         self.slider_variety.setValue(p.variety_level)
         self.chk_sound.setChecked(p.sound_enabled)
         self.spin_opacity.setValue(p.widget_opacity)
@@ -222,6 +231,7 @@ class PlannerSetupDialog(QDialog):
             long_break_min     = self.spin_long_brk.value(),
             work_slot_min      = self.spin_work_slot.value(),
             slots_before_long  = self.spin_long_after.value(),
+            max_consecutive_slots = self.spin_max_consec.value(),
             sound_enabled      = self.chk_sound.isChecked(),
             widget_opacity     = self.spin_opacity.value(),
             learning_enabled   = self.chk_learning.isChecked(),

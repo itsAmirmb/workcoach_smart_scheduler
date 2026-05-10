@@ -46,6 +46,7 @@ class UserProfile:
     long_break_min:       int   = 20
     work_slot_min:        int   = 25
     slots_before_long:    int   = 4
+    max_consecutive_slots: int  = 2      # max slots same task before forced switch
     sound_enabled:        bool  = True
     widget_opacity:       float = 0.92
     learning_enabled:     bool  = True
@@ -112,6 +113,7 @@ class SmartScheduler:
             long_break_min      = cfg.get("long_break_minutes",  20),
             work_slot_min       = cfg.get("work_slot_minutes",   25),
             slots_before_long   = cfg.get("slots_before_long_break", 4),
+            max_consecutive_slots = cfg.get("max_consecutive_slots", 2),
             sound_enabled       = cfg.get("sound_enabled",       True),
             widget_opacity      = cfg.get("widget_opacity",      0.92),
             learning_enabled    = cfg.get("learning_enabled",    True),
@@ -126,7 +128,8 @@ class SmartScheduler:
             short_break_minutes     = profile.short_break_min,
             long_break_minutes      = profile.long_break_min,
             work_slot_minutes       = profile.work_slot_min,
-            slots_before_long_break = profile.slots_before_long,
+            slots_before_long_break  = profile.slots_before_long,
+            max_consecutive_slots    = profile.max_consecutive_slots,
             sound_enabled           = profile.sound_enabled,
             widget_opacity          = profile.widget_opacity,
             learning_enabled        = profile.learning_enabled,
@@ -307,13 +310,16 @@ class SmartScheduler:
 
     def _build_today_slots(self, scored: List[ScoredTask], profile: UserProfile) -> List[dict]:
         """
-        Builds the flat slot list for today's timer session.
+        Context-Switching aware slot builder.
 
-        Rules:
-        - Respect variety_level: max N different tasks
-        - Fill capacity: stop when daily_cap_minutes exhausted
-        - Break pattern: short/long based on slots_before_long
-        - Within each task: split into work_slot_min chunks
+        Algorithm:
+        1. Select today's tasks (top-scored, up to variety_level)
+        2. Build an interleaved sequence using Strategic Interleaving:
+           - max_consecutive: max slots on same task before forced switch
+           - Switch Cost Matrix: prefer switching to same-category tasks
+           - Daily Arc: high-priority tasks fill morning slots first
+           - After max_consecutive, pick lowest switch-cost next task
+        3. Insert breaks (short/long) after each work slot
         """
         cap_remaining  = profile.capacity_minutes_per_day
         work_slot      = profile.work_slot_min
@@ -321,60 +327,157 @@ class SmartScheduler:
         long_break     = profile.long_break_min
         long_after     = profile.slots_before_long
         max_tasks      = profile.max_tasks_per_day
+        max_consec     = profile.max_consecutive_slots   # new field
 
-        # Select today's tasks (top-scored, up to max_tasks)
-        today_tasks: List[ScoredTask] = []
-        for st in scored:
-            if len(today_tasks) >= max_tasks:
-                break
-            today_tasks.append(st)
+        # Select today's candidate tasks
+        candidates: List[ScoredTask] = scored[:max_tasks]
+        if not candidates:
+            return []
 
+        # Remaining budget per task (minutes left to allocate today)
+        budgets: Dict[str, int] = {}
+        for st in candidates:
+            budgets[st.task["id"]] = min(st.remaining_min, cap_remaining)
+
+        # Build interleaved work-slot sequence
+        sequence     = self._interleave_tasks(candidates, budgets, work_slot, cap_remaining, max_consec)
+
+        # Now build final slot list with breaks inserted
         slots      = []
         work_count = 0
         slot_index = 0
 
-        for st in today_tasks:
-            if cap_remaining <= 0:
-                break
+        for task_id, duration in sequence:
+            # Find the ScoredTask
+            st = next((s for s in candidates if s.task["id"] == task_id), None)
+            if st is None:
+                continue
 
-            mins_for_task = min(st.remaining_min, cap_remaining)
-            n_slots       = max(1, math.ceil(mins_for_task / work_slot))
+            # Compute slot_of_task label
+            task_slots_before = sum(1 for (tid, _) in sequence[:sequence.index((task_id, duration))] if tid == task_id)
+            task_total = sum(1 for (tid, _) in sequence if tid == task_id)
 
-            for i in range(n_slots):
-                if cap_remaining <= 0:
-                    break
+            slots.append({
+                "type":          "work",
+                "task_id":       st.task["id"],
+                "task_title":    st.task["title"],
+                "task_priority": st.task.get("priority", 2),
+                "task_category": st.task.get("category", "General"),
+                "deadline":      st.task.get("deadline", ""),
+                "duration":      duration,
+                "slot_index":    slot_index,
+                "slot_of_task":  f"{task_slots_before+1}/{task_total}",
+                "score":         round(st.score, 2),
+            })
+            slot_index  += 1
+            work_count  += 1
 
-                duration = min(work_slot, cap_remaining, st.remaining_min - i * work_slot)
-                duration = max(1, duration)
-
-                slots.append({
-                    "type":          "work",
-                    "task_id":       st.task["id"],
-                    "task_title":    st.task["title"],
-                    "task_priority": st.task.get("priority", 2),
-                    "deadline":      st.task.get("deadline", ""),
-                    "duration":      duration,
-                    "slot_index":    slot_index,
-                    "slot_of_task":  f"{i+1}/{n_slots}",
-                    "score":         round(st.score, 2),
-                })
-                cap_remaining -= duration
-                slot_index    += 1
-                work_count    += 1
-
-                # Break after each work slot
-                if cap_remaining > 0:
-                    if work_count % long_after == 0:
-                        slots.append(self._make_break(slot_index, long_break, "long_break"))
-                    else:
-                        slots.append(self._make_break(slot_index, short_break, "short_break"))
-                    slot_index += 1
+            # Insert break
+            remaining_after = sum(d for _, d in sequence[work_count:])
+            if remaining_after > 0:
+                if work_count % long_after == 0:
+                    slots.append(self._make_break(slot_index, long_break, "long_break"))
+                else:
+                    slots.append(self._make_break(slot_index, short_break, "short_break"))
+                slot_index += 1
 
         return slots
 
-    # ═════════════════════════════════════════════════════════════════════════
-    # Step 4 — Multi-Day Plan
-    # ═════════════════════════════════════════════════════════════════════════
+    def _interleave_tasks(
+        self,
+        candidates: List[ScoredTask],
+        budgets: Dict[str, int],
+        work_slot: int,
+        cap: int,
+        max_consecutive: int,
+    ) -> List[tuple]:
+        """
+        Core interleaving algorithm.
+
+        Returns list of (task_id, duration_minutes) tuples.
+
+        Rules (in priority order):
+        1. Never exceed max_consecutive slots on the same task in a row
+        2. When forced to switch, pick lowest switch-cost task:
+             same category  → cost 1  (minimal mental shift)
+             different cat  → cost 2
+             just switched  → cost 3  (avoid A→B→A ping-pong)
+        3. If only one task left, allow consecutive (no choice)
+        4. Always pick highest-score eligible task otherwise
+        5. Daily Arc: tasks scored highest go in first 40% of slots
+           (morning = peak cognitive load)
+        """
+        # Build mutable budget copy
+        remaining: Dict[str, int] = {tid: v for tid, v in budgets.items() if v > 0}
+        task_map: Dict[str, ScoredTask] = {st.task["id"]: st for st in candidates}
+
+        sequence: List[tuple] = []
+        consecutive_count = 0
+        last_task_id      = None
+        prev_task_id      = None   # for ping-pong detection
+        total_cap         = cap
+
+        while remaining and sum(remaining.values()) > 0 and total_cap > 0:
+            eligible = [tid for tid, r in remaining.items() if r > 0]
+            if not eligible:
+                break
+
+            # Force switch if max_consecutive reached (unless only 1 task left)
+            must_switch = (consecutive_count >= max_consecutive
+                           and last_task_id is not None
+                           and len(eligible) > 1)
+
+            if must_switch:
+                pool = [tid for tid in eligible if tid != last_task_id]
+            else:
+                pool = eligible
+
+            # Score each candidate: primary=task score, tiebreak=switch cost
+            def pick_score(tid: str) -> float:
+                st   = task_map[tid]
+                base = st.score
+
+                # Switch cost penalty (higher = worse choice)
+                if tid == last_task_id:
+                    switch_penalty = 0.0      # continuing same task = no penalty
+                elif last_task_id and task_map[last_task_id].task.get("category") == st.task.get("category"):
+                    switch_penalty = 0.5      # same category = cheap switch
+                elif tid == prev_task_id:
+                    switch_penalty = 2.0      # ping-pong = expensive
+                else:
+                    switch_penalty = 1.0      # normal switch
+
+                # Daily Arc: first 40% of total capacity = favour highest score
+                used_ratio = 1 - (total_cap / max(sum(budgets.values()), 1))
+                arc_bonus  = base * 0.2 if used_ratio < 0.4 else 0.0
+
+                return base + arc_bonus - switch_penalty
+
+            chosen = max(pool, key=pick_score)
+
+            # Allocate one slot
+            duration = min(work_slot, remaining[chosen], total_cap)
+            if duration <= 0:
+                remaining.pop(chosen, None)
+                continue
+
+            sequence.append((chosen, duration))
+            remaining[chosen] -= duration
+            if remaining[chosen] <= 0:
+                del remaining[chosen]
+
+            total_cap -= duration
+
+            # Update consecutive tracking
+            if chosen == last_task_id:
+                consecutive_count += 1
+            else:
+                prev_task_id      = last_task_id
+                last_task_id      = chosen
+                consecutive_count = 1
+
+        return sequence
+
 
     def _build_day_plans(self, scored: List[ScoredTask], profile: UserProfile) -> List[DayPlan]:
         """

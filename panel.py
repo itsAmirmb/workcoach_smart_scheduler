@@ -602,15 +602,18 @@ class ManagementPanel(QMainWindow):
         self.spin_work  = QSpinBox(); self.spin_work.setRange(5,120);  self.spin_work.setSuffix(" min")
         self.spin_short = QSpinBox(); self.spin_short.setRange(1,30);  self.spin_short.setSuffix(" min")
         self.spin_long  = QSpinBox(); self.spin_long.setRange(5,60);   self.spin_long.setSuffix(" min")
-        self.spin_after = QSpinBox(); self.spin_after.setRange(1,10)
+        self.spin_after      = QSpinBox(); self.spin_after.setRange(1,10)
+        self.spin_max_consec = QSpinBox(); self.spin_max_consec.setRange(1,6)
         self.spin_work.setValue(cfg.get("work_slot_minutes",25))
         self.spin_short.setValue(cfg.get("short_break_minutes",5))
         self.spin_long.setValue(cfg.get("long_break_minutes",20))
         self.spin_after.setValue(cfg.get("slots_before_long_break",4))
+        self.spin_max_consec.setValue(cfg.get("max_consecutive_slots",2))
         form.addRow("Work slot duration:", self.spin_work)
         form.addRow("Short break:", self.spin_short)
         form.addRow("Long break:", self.spin_long)
         form.addRow("Slots before long break:", self.spin_after)
+        form.addRow("Max consecutive slots:", self.spin_max_consec)
         layout.addWidget(grp_t)
 
         grp_h = QGroupBox("📅 Work Hours"); form2 = QFormLayout(grp_h)
@@ -638,6 +641,7 @@ class ManagementPanel(QMainWindow):
         self.db.update_config(
             work_slot_minutes=self.spin_work.value(), short_break_minutes=self.spin_short.value(),
             long_break_minutes=self.spin_long.value(), slots_before_long_break=self.spin_after.value(),
+            max_consecutive_slots=self.spin_max_consec.value(),
             work_hours_per_day=self.spin_hours.value(), sound_enabled=self.chk_sound.isChecked(),
             widget_opacity=self.spin_opacity.value(), learning_enabled=self.chk_learning.isChecked(),
         )
