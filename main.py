@@ -1,7 +1,12 @@
 """
 main.py
 ───────
-WorkCoach entry point
+WorkCoach — workspace-aware entry point.
+
+Switching workspaces:
+  1. Engine stops gracefully
+  2. New DatabaseManager + SmartScheduler created for target workspace
+  3. Widget and panel refreshed
 """
 
 import sys
@@ -9,6 +14,7 @@ from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction
 from PyQt5.QtGui import QIcon, QColor, QPixmap, QPainter
 from PyQt5.QtCore import Qt
 
+from workspace_manager    import WorkspaceManager
 from db_manager           import DatabaseManager
 from smart_scheduler      import SmartScheduler
 from timer_engine         import TimerEngine
@@ -16,7 +22,7 @@ from widget               import DesktopWidget
 from panel                import ManagementPanel
 
 
-def make_tray_icon(color: str = "#89b4fa") -> QIcon:
+def _make_icon(color: str = "#89b4fa") -> QIcon:
     px = QPixmap(32, 32); px.fill(Qt.transparent)
     p  = QPainter(px); p.setRenderHint(QPainter.Antialiasing)
     p.setBrush(QColor(color)); p.setPen(Qt.NoPen)
@@ -31,42 +37,86 @@ class WorkCoachApp:
         self.app.setApplicationName("WorkCoach")
         self.app.setQuitOnLastWindowClosed(False)
 
-        self.db        = DatabaseManager()
-        self.scheduler = SmartScheduler(self.db)
-        self.engine    = TimerEngine(self.db, self.scheduler)
+        self.wm = WorkspaceManager()
+
+        # Core objects — rebuilt on every workspace switch
+        self.db        = None
+        self.scheduler = None
+        self.engine    = None
+        self.widget    = None
+        self.panel     = None
+
+        self._boot_workspace()
 
         # First-run setup
         cfg = self.db.get_config()
         if "variety_level" not in cfg:
-            self._run_first_time_setup()
-
-        self.panel  = None
-        self.widget = DesktopWidget(
-            db             = self.db,
-            engine         = self.engine,
-            panel_callback = self._open_panel,
-        )
+            self._run_setup()
 
         self._setup_tray()
-        self.widget.show()
 
-    def _run_first_time_setup(self):
-        from planner_setup_dialog import PlannerSetupDialog
-        dlg = PlannerSetupDialog(self.db)
-        dlg.exec_()
+    # ── Boot / Switch workspace ───────────────────────────────────────────────
+
+    def _boot_workspace(self):
+        """Create all core objects for the current workspace."""
+        self.db        = self.wm.current_db()
+        self.scheduler = SmartScheduler(self.db)
+        self.engine    = TimerEngine(self.db, self.scheduler)
+
+        if self.widget is None:
+            self.widget = DesktopWidget(
+                db              = self.db,
+                engine          = self.engine,
+                panel_callback  = self._open_panel,
+                ws_callback     = self._open_switcher,
+                wm              = self.wm,
+            )
+            self.widget.show()
+        else:
+            # Hot-swap: update widget's references and refresh UI
+            self.widget.db     = self.db
+            self.widget.engine = self.engine
+            self.engine.on_tick          = lambda e, t, s: None
+            self.engine.on_slot_complete = lambda c, n: self.widget._bridge.slot_completed.emit()
+            self.engine.on_session_end   = lambda:       self.widget._bridge.session_ended.emit()
+            self.engine.on_state_change  = lambda s:     self.widget._bridge.state_changed.emit(s)
+            self.widget.ws_bar.refresh()
+            self.widget._refresh_ui()
+
+    def _switch_workspace(self, ws_id: str):
+        """Stop engine, switch workspace, rebuild everything."""
+        if self.engine and self.engine.state in ("running", "paused"):
+            self.engine.stop()
+
+        self.wm.switch(ws_id)
+
+        # Close panel (it holds a stale db reference)
+        if self.panel and self.panel.isVisible():
+            self.panel.close()
+        self.panel = None
+
+        self._boot_workspace()
+
+        # Update tray tooltip
+        info = self.wm.current_workspace_info()
+        self.tray.setToolTip(f"WorkCoach — {info['icon']} {info['name']}")
+
+    # ── System Tray ───────────────────────────────────────────────────────────
 
     def _setup_tray(self):
-        self.tray = QSystemTrayIcon(make_tray_icon(), self.app)
-        self.tray.setToolTip("WorkCoach")
-        menu = QMenu()
+        info = self.wm.current_workspace_info()
+        self.tray = QSystemTrayIcon(_make_icon(info.get("color","#89b4fa")), self.app)
+        self.tray.setToolTip(f"WorkCoach — {info['icon']} {info['name']}")
 
+        menu = QMenu()
         acts = [
             ("📌 Show Widget",       self.widget.show),
+            ("🖥️ Switch Workspace",  self._open_switcher),
             ("📋 Management Panel",  self._open_panel),
-            ("⚙️ Work Preferences",   self._open_setup),
-            ("📊 Schedule Analysis",  self._open_analysis),
+            ("⚙️ Work Preferences",  self._run_setup),
+            ("📊 Schedule Analysis", self._open_analysis),
             None,
-            ("▶ Start Session",      self._start_from_tray),
+            ("▶ Start Session",      self._start),
             ("⏸ Pause / Resume",     self._toggle_pause),
             None,
             ("❌ Exit",              self._quit),
@@ -79,36 +129,52 @@ class WorkCoachApp:
 
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(
-            lambda r: (self.widget.show(), self.widget.raise_()) if r == QSystemTrayIcon.DoubleClick else None
+            lambda r: (self.widget.show(), self.widget.raise_())
+            if r == QSystemTrayIcon.DoubleClick else None
         )
         self.tray.show()
+
+    # ── Workspace Switcher ────────────────────────────────────────────────────
+
+    def _open_switcher(self):
+        from workspace_switcher import WorkspaceSwitcher
+        dlg = WorkspaceSwitcher(self.wm, parent=self.widget)
+        dlg.workspace_switched.connect(self._switch_workspace)
+        dlg.exec_()
+
+    # ── Panel ─────────────────────────────────────────────────────────────────
 
     def _open_panel(self):
         if self.panel is None or not self.panel.isVisible():
             self.panel = ManagementPanel(self.db, self.scheduler)
-        self.panel.show(); self.panel.raise_(); self.panel.activateWindow()
+        self.panel.show()
+        self.panel.raise_()
+        self.panel.activateWindow()
 
-    def _open_setup(self):
+    # ── Other ─────────────────────────────────────────────────────────────────
+
+    def _run_setup(self):
         from planner_setup_dialog import PlannerSetupDialog
         PlannerSetupDialog(self.db, parent=self.widget).exec_()
 
     def _open_analysis(self):
         from planner_setup_dialog import RecommendationDialog
-        result = self.scheduler.build_full_schedule()
-        RecommendationDialog(result, parent=self.widget).exec_()
+        RecommendationDialog(self.scheduler.build_full_schedule(), parent=self.widget).exec_()
 
-    def _start_from_tray(self):
+    def _start(self):
         if self.engine.state in ("idle", "finished"):
             self.engine.start()
             self.tray.showMessage("WorkCoach", "Session started! 🚀",
                                   QSystemTrayIcon.Information, 2000)
 
     def _toggle_pause(self):
-        if self.engine.state == "running":    self.engine.pause()
-        elif self.engine.state == "paused":   self.engine.resume()
+        if   self.engine.state == "running": self.engine.pause()
+        elif self.engine.state == "paused":  self.engine.resume()
 
     def _quit(self):
-        self.engine.stop(); self.tray.hide(); self.app.quit()
+        if self.engine: self.engine.stop()
+        self.tray.hide()
+        self.app.quit()
 
     def run(self) -> int:
         return self.app.exec_()

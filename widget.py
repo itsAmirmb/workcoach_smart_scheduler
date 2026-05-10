@@ -36,11 +36,13 @@ DARK_MSG = """
 
 class DesktopWidget(QWidget):
 
-    def __init__(self, db: DatabaseManager, engine: TimerEngine, panel_callback):
+    def __init__(self, db: DatabaseManager, engine: TimerEngine, panel_callback, ws_callback=None, wm=None):
         super().__init__()
         self.db             = db
         self.engine         = engine
         self.panel_callback = panel_callback
+        self.ws_callback    = ws_callback
+        self.wm             = wm
         self._drag_pos      = QPoint()
 
         self._bridge = _Bridge()
@@ -85,6 +87,15 @@ class DesktopWidget(QWidget):
         self.btn_order.setFixedSize(28,28); self.btn_order.setObjectName("btn_icon")
         self.btn_order.setToolTip("Slot order"); self.btn_order.clicked.connect(self._open_slot_order)
         header.addWidget(self.btn_order)
+
+        # Workspace bar
+        if self.wm:
+            from workspace_switcher import WorkspaceBar
+            self.ws_bar = WorkspaceBar(self.wm, parent=self)
+            self.ws_bar.switch_requested.connect(lambda: self.ws_callback() if self.ws_callback else None)
+            header.addWidget(self.ws_bar)
+        else:
+            self.ws_bar = None
 
         self.btn_panel = QPushButton("☰")
         self.btn_panel.setFixedSize(28,28); self.btn_panel.setObjectName("btn_icon")

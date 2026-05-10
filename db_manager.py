@@ -30,11 +30,12 @@ DEFAULT_CONFIG = {
 
 class DatabaseManager:
 
-    def __init__(self):
-        DATA_DIR.mkdir(exist_ok=True)
-        self.tasks_path    = DATA_DIR / "tasks.json"
-        self.sessions_path = DATA_DIR / "sessions.json"
-        self.config_path   = DATA_DIR / "config.json"
+    def __init__(self, data_dir: "Path | None" = None):
+        self._dir = Path(data_dir) if data_dir else DATA_DIR
+        self._dir.mkdir(parents=True, exist_ok=True)
+        self.tasks_path    = self._dir / "tasks.json"
+        self.sessions_path = self._dir / "sessions.json"
+        self.config_path   = self._dir / "config.json"
         self._init_files()
 
     def _init_files(self):
