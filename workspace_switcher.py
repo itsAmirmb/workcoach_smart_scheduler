@@ -13,8 +13,8 @@ from PyQt5.QtWidgets import (
     QInputDialog, QMessageBox, QLineEdit, QFormLayout,
     QComboBox,
 )
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QFont, QColor, QPainter, QPainterPath, QRectF
+from PyQt5.QtCore import Qt, pyqtSignal, QRectF
+from PyQt5.QtGui import QFont, QColor, QPainter, QPainterPath
 
 from workspace_manager import WorkspaceManager
 
