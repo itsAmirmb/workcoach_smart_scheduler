@@ -594,8 +594,15 @@ class ManagementPanel(QMainWindow):
     # ── Settings Tab ──────────────────────────────────────────────────────────
 
     def _build_settings_tab(self) -> QWidget:
-        w = QWidget(); layout = QVBoxLayout(w)
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0,0,0,0); outer.setSpacing(0)
+
+        scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
+        inner  = QWidget(); inner.setStyleSheet("background:transparent;")
+        layout = QVBoxLayout(inner)
         layout.setContentsMargins(16,16,16,16); layout.setSpacing(16)
+        scroll.setWidget(inner); outer.addWidget(scroll)
         cfg = self.db.get_config()
 
         grp_t = QGroupBox("⏱️ Timing"); form = QFormLayout(grp_t)
@@ -654,6 +661,17 @@ class ManagementPanel(QMainWindow):
         form4.addRow("🌿 Long break:",  self.cmb_snd_long)
         layout.addWidget(grp_snd)
 
+        grp_cat = QGroupBox("📦 Category Diversity"); form_cat = QFormLayout(grp_cat)
+        self.chk_cat_div  = QCheckBox("Enforce category limit per day")
+        self.chk_cat_div.setChecked(cfg.get("category_diversity", False))
+        self.spin_max_cats = QSpinBox(); self.spin_max_cats.setRange(1,10)
+        self.spin_max_cats.setValue(cfg.get("max_categories_per_day", 2))
+        self.spin_max_cats.setEnabled(cfg.get("category_diversity", False))
+        self.chk_cat_div.toggled.connect(self.spin_max_cats.setEnabled)
+        form_cat.addRow("Enable:", self.chk_cat_div)
+        form_cat.addRow("Max categories/day:", self.spin_max_cats)
+        layout.addWidget(grp_cat)
+
         grp_misc = QGroupBox("🧠 Learning"); form5 = QFormLayout(grp_misc)
         self.chk_learning = QCheckBox("Learn from my actual work times"); self.chk_learning.setChecked(cfg.get("learning_enabled",True))
         form5.addRow("Smart estimation:", self.chk_learning)
@@ -678,6 +696,8 @@ class ManagementPanel(QMainWindow):
             sound_short_break_start=self.cmb_snd_short.currentData(),
             sound_long_break_start=self.cmb_snd_long.currentData(),
             learning_enabled=self.chk_learning.isChecked(),
+            category_diversity=self.chk_cat_div.isChecked(),
+            max_categories_per_day=self.spin_max_cats.value(),
         )
         mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
         mb.setWindowTitle("Saved"); mb.setText("Settings saved ✅"); mb.exec_()

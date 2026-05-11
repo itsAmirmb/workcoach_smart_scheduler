@@ -83,10 +83,21 @@ class DesktopWidget(QWidget):
         self._refresh_ui()
 
     def _setup_window(self):
-        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
-        self.setAttribute(Qt.WA_TranslucentBackground)
+        cfg         = self.db.get_config()
+        transparent = cfg.get("widget_transparent_bg", True)
+        always_top  = cfg.get("widget_always_on_top",  True)
+
+        flags = Qt.FramelessWindowHint | Qt.Tool
+        if always_top:
+            flags |= Qt.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
+
+        if transparent:
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
+        else:
+            self.setAttribute(Qt.WA_TranslucentBackground, False)
+
         self.setAttribute(Qt.WA_DeleteOnClose, False)
-        cfg = self.db.get_config()
         self.setWindowOpacity(cfg.get("widget_opacity", 0.92))
         w = cfg.get("widget_width", 300)
         self.setFixedWidth(max(220, min(500, w)))
@@ -323,7 +334,13 @@ class DesktopWidget(QWidget):
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
         path = QPainterPath(); path.addRoundedRect(QRectF(self.rect()), 16, 16)
-        p.fillPath(path, QColor(30, 30, 46, 230))
+        cfg = self.db.get_config()
+        if cfg.get("widget_transparent_bg", True):
+            # Semi-transparent dark background
+            p.fillPath(path, QColor(30, 30, 46, 220))
+        else:
+            # Fully opaque dark background
+            p.fillPath(path, QColor(30, 30, 46, 255))
 
     def _load_position(self):
         pos = self.db.get_config().get("widget_position", [50, 50])

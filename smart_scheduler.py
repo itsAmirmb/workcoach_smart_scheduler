@@ -47,6 +47,8 @@ class UserProfile:
     work_slot_min:        int   = 25
     slots_before_long:    int   = 4
     max_consecutive_slots: int  = 2      # max slots same task before forced switch
+    category_diversity:   bool  = False  # enforce tasks from different categories
+    max_categories_per_day: int = 2      # how many distinct categories per day
     sound_enabled:        bool  = True
     widget_opacity:       float = 0.92
     learning_enabled:     bool  = True
@@ -130,6 +132,8 @@ class SmartScheduler:
             work_slot_minutes       = profile.work_slot_min,
             slots_before_long_break  = profile.slots_before_long,
             max_consecutive_slots    = profile.max_consecutive_slots,
+            category_diversity       = profile.category_diversity,
+            max_categories_per_day   = profile.max_categories_per_day,
             sound_enabled           = profile.sound_enabled,
             widget_opacity          = profile.widget_opacity,
             learning_enabled        = profile.learning_enabled,
@@ -330,7 +334,34 @@ class SmartScheduler:
         max_consec     = profile.max_consecutive_slots   # new field
 
         # Select today's candidate tasks
-        candidates: List[ScoredTask] = scored[:max_tasks]
+        # Category diversity filter
+        cat_diversity = profile.category_diversity
+        max_cats      = profile.max_categories_per_day
+
+        if cat_diversity:
+            candidates: List[ScoredTask] = []
+            seen_cats: set = set()
+            for st in scored:
+                if len(candidates) >= max_tasks:
+                    break
+                cat = st.task.get("category", "General")
+                # Allow if: category already seen OR under category limit
+                if cat in seen_cats or len(seen_cats) < max_cats:
+                    candidates.append(st)
+                    seen_cats.add(cat)
+                # Skip tasks from new categories when at category limit
+                # Unless no allowed-category tasks remain
+                else:
+                    has_allowed = any(
+                        s.task.get("category","General") in seen_cats
+                        for s in scored if s not in candidates
+                    )
+                    if not has_allowed:
+                        candidates.append(st)
+                        seen_cats.add(cat)
+        else:
+            candidates = scored[:max_tasks]
+
         if not candidates:
             return []
 

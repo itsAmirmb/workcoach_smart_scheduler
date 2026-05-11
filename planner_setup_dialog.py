@@ -153,6 +153,29 @@ class PlannerSetupDialog(QDialog):
         f2.addRow("Max consecutive slots (same task):", self.spin_max_consec)
         form_layout.addWidget(grp_pomo)
 
+        # ── Category Diversity ────────────────────────────────────────────────
+        grp_cat = QGroupBox("📦 Category Diversity")
+        f_cat   = QFormLayout(grp_cat)
+
+        self.chk_cat_div = QCheckBox("Enforce category diversity per day")
+        self.chk_cat_div.setToolTip(
+            "When ON: tasks are selected from at most N different categories per day.\n"
+            "Useful if you want variety across projects, not just tasks."
+        )
+
+        self.spin_max_cats = QSpinBox()
+        self.spin_max_cats.setRange(1, 10)
+        self.spin_max_cats.setToolTip(
+            "Max number of different categories allowed per day session.\n"
+            "e.g. 2 = only pick tasks from 2 categories today."
+        )
+
+        self.chk_cat_div.toggled.connect(self.spin_max_cats.setEnabled)
+
+        f_cat.addRow("Enable category limit:", self.chk_cat_div)
+        f_cat.addRow("Max categories per day:", self.spin_max_cats)
+        form_layout.addWidget(grp_cat)
+
         # ── Daily Variety ────────────────────────────────────────────────────
         grp_var = QGroupBox("🎲 Daily Task Variety")
         v_layout = QVBoxLayout(grp_var)
@@ -208,6 +231,9 @@ class PlannerSetupDialog(QDialog):
         self.spin_long_brk.setValue(p.long_break_min)
         self.spin_long_after.setValue(p.slots_before_long)
         self.spin_max_consec.setValue(p.max_consecutive_slots)
+        self.chk_cat_div.setChecked(p.category_diversity)
+        self.spin_max_cats.setValue(p.max_categories_per_day)
+        self.spin_max_cats.setEnabled(p.category_diversity)
         self.slider_variety.setValue(p.variety_level)
         self.chk_sound.setChecked(p.sound_enabled)
         self.spin_opacity.setValue(p.widget_opacity)
@@ -231,7 +257,9 @@ class PlannerSetupDialog(QDialog):
             long_break_min     = self.spin_long_brk.value(),
             work_slot_min      = self.spin_work_slot.value(),
             slots_before_long  = self.spin_long_after.value(),
-            max_consecutive_slots = self.spin_max_consec.value(),
+            max_consecutive_slots  = self.spin_max_consec.value(),
+            category_diversity     = self.chk_cat_div.isChecked(),
+            max_categories_per_day = self.spin_max_cats.value(),
             sound_enabled      = self.chk_sound.isChecked(),
             widget_opacity     = self.spin_opacity.value(),
             learning_enabled   = self.chk_learning.isChecked(),
