@@ -623,15 +623,41 @@ class ManagementPanel(QMainWindow):
         form2.addRow("Work hours per day:", self.spin_hours)
         layout.addWidget(grp_h)
 
-        grp_ui = QGroupBox("🎨 Appearance & Sound"); form3 = QFormLayout(grp_ui)
-        self.chk_sound    = QCheckBox("Enabled"); self.chk_sound.setChecked(cfg.get("sound_enabled",True))
+        grp_ui = QGroupBox("🎨 Appearance"); form3 = QFormLayout(grp_ui)
         self.spin_opacity = QDoubleSpinBox(); self.spin_opacity.setRange(0.3,1.0); self.spin_opacity.setSingleStep(0.05)
         self.spin_opacity.setValue(cfg.get("widget_opacity",0.92))
-        self.chk_learning = QCheckBox("Enabled"); self.chk_learning.setChecked(cfg.get("learning_enabled",True))
-        form3.addRow("Notification sound:", self.chk_sound)
-        form3.addRow("Widget opacity:", self.spin_opacity)
-        form3.addRow("Learn from history:", self.chk_learning)
+        self.spin_width = QSpinBox(); self.spin_width.setRange(220,500); self.spin_width.setSuffix(" px")
+        self.spin_width.setValue(cfg.get("widget_width",300))
+        self.chk_transp = QCheckBox("Transparent background"); self.chk_transp.setChecked(cfg.get("widget_transparent_bg",True))
+        self.chk_aot    = QCheckBox("Always on top");          self.chk_aot.setChecked(cfg.get("widget_always_on_top",True))
+        form3.addRow("Opacity:", self.spin_opacity)
+        form3.addRow("Width:", self.spin_width)
+        form3.addRow("Background:", self.chk_transp)
+        form3.addRow("Window:", self.chk_aot)
         layout.addWidget(grp_ui)
+
+        grp_snd = QGroupBox("🔔 Sounds"); form4 = QFormLayout(grp_snd)
+        self.chk_sound = QCheckBox("Enabled"); self.chk_sound.setChecked(cfg.get("sound_enabled",True))
+        SOPT = ["default","asterisk","exclamation","question","critical"]
+        def _sc(key, dflt):
+            c = QComboBox()
+            for o in SOPT: c.addItem(o, o)
+            i = c.findData(cfg.get(key, dflt))
+            if i >= 0: c.setCurrentIndex(i)
+            return c
+        self.cmb_snd_work  = _sc("sound_work_start",       "asterisk")
+        self.cmb_snd_short = _sc("sound_short_break_start","exclamation")
+        self.cmb_snd_long  = _sc("sound_long_break_start", "question")
+        form4.addRow("Sound on/off:",   self.chk_sound)
+        form4.addRow("▶ Work starts:",  self.cmb_snd_work)
+        form4.addRow("☕ Short break:", self.cmb_snd_short)
+        form4.addRow("🌿 Long break:",  self.cmb_snd_long)
+        layout.addWidget(grp_snd)
+
+        grp_misc = QGroupBox("🧠 Learning"); form5 = QFormLayout(grp_misc)
+        self.chk_learning = QCheckBox("Learn from my actual work times"); self.chk_learning.setChecked(cfg.get("learning_enabled",True))
+        form5.addRow("Smart estimation:", self.chk_learning)
+        layout.addWidget(grp_misc)
 
         btn_s = QPushButton("💾 Save Settings"); btn_s.setObjectName("btn_primary")
         btn_s.clicked.connect(self._save_settings)
@@ -642,8 +668,16 @@ class ManagementPanel(QMainWindow):
             work_slot_minutes=self.spin_work.value(), short_break_minutes=self.spin_short.value(),
             long_break_minutes=self.spin_long.value(), slots_before_long_break=self.spin_after.value(),
             max_consecutive_slots=self.spin_max_consec.value(),
-            work_hours_per_day=self.spin_hours.value(), sound_enabled=self.chk_sound.isChecked(),
-            widget_opacity=self.spin_opacity.value(), learning_enabled=self.chk_learning.isChecked(),
+            work_hours_per_day=float(self.spin_hours.value()),
+            sound_enabled=self.chk_sound.isChecked(),
+            widget_opacity=self.spin_opacity.value(),
+            widget_width=self.spin_width.value(),
+            widget_transparent_bg=self.chk_transp.isChecked(),
+            widget_always_on_top=self.chk_aot.isChecked(),
+            sound_work_start=self.cmb_snd_work.currentData(),
+            sound_short_break_start=self.cmb_snd_short.currentData(),
+            sound_long_break_start=self.cmb_snd_long.currentData(),
+            learning_enabled=self.chk_learning.isChecked(),
         )
         mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
         mb.setWindowTitle("Saved"); mb.setText("Settings saved ✅"); mb.exec_()

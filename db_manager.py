@@ -25,6 +25,14 @@ DEFAULT_CONFIG = {
     "notify_before_deadline":    30,
     "learning_enabled":        True,
     "categories":         ["General"],
+    # Widget appearance
+    "widget_width":        300,
+    "widget_always_on_top": True,
+    "widget_transparent_bg": True,
+    # Sounds  (winsound system sounds: "default","asterisk","exclamation","question","critical")
+    "sound_work_start":        "asterisk",
+    "sound_short_break_start": "exclamation",
+    "sound_long_break_start":  "question",
 }
 
 

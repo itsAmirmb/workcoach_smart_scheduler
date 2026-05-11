@@ -15,6 +15,22 @@ from db_manager import DatabaseManager
 from timer_engine import TimerEngine
 
 
+def _play_system_sound(name: str):
+    """Module-level — safe to call from any thread."""
+    try:
+        import winsound
+        mapping = {
+            "default":     winsound.MB_OK,
+            "asterisk":    winsound.MB_ICONASTERISK,
+            "exclamation": winsound.MB_ICONEXCLAMATION,
+            "question":    winsound.MB_ICONQUESTION,
+            "critical":    winsound.MB_ICONHAND,
+        }
+        winsound.MessageBeep(mapping.get(name, winsound.MB_ICONEXCLAMATION))
+    except Exception:
+        pass
+
+
 class _Bridge(QObject):
     session_ended  = pyqtSignal()
     state_changed  = pyqtSignal(str)
@@ -52,6 +68,7 @@ class DesktopWidget(QWidget):
 
         self.engine.on_tick          = lambda e, t, s: None
         self.engine.on_slot_complete = lambda c, n: self._bridge.slot_completed.emit()
+        self._next_slot_type_cache = None
         self.engine.on_session_end   = lambda: self._bridge.session_ended.emit()
         self.engine.on_state_change  = lambda s: self._bridge.state_changed.emit(s)
 
@@ -69,8 +86,10 @@ class DesktopWidget(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
-        self.setWindowOpacity(self.db.get_config().get("widget_opacity", 0.92))
-        self.setFixedWidth(300)
+        cfg = self.db.get_config()
+        self.setWindowOpacity(cfg.get("widget_opacity", 0.92))
+        w = cfg.get("widget_width", 300)
+        self.setFixedWidth(max(220, min(500, w)))
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
@@ -230,12 +249,24 @@ class DesktopWidget(QWidget):
         self.btn_pause.setText("▶" if state == "paused" else "⏸")
 
     def _play_sound(self):
-        if not self.db.get_config().get("sound_enabled", True):
+        # called when a slot COMPLETES — play sound for the NEXT slot
+        nxt = self.engine.next_slot
+        nxt_type = nxt['type'] if nxt else None
+        self._play_slot_sound(nxt_type)
+
+    def _play_slot_sound(self, slot_type: str | None):
+        """Play the configured sound for the given slot type."""
+        cfg = self.db.get_config()
+        if not cfg.get("sound_enabled", True):
             return
-        try:
-            import winsound; winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
-        except Exception:
-            pass
+        key_map = {
+            "work":        "sound_work_start",
+            "short_break": "sound_short_break_start",
+            "long_break":  "sound_long_break_start",
+        }
+        key    = key_map.get(slot_type, "sound_short_break_start")
+        sound  = cfg.get(key, "exclamation")
+        _play_system_sound(sound)
 
     def _on_start(self):     self.engine.start()
     def _on_pause_resume(self):
@@ -274,6 +305,11 @@ class DesktopWidget(QWidget):
             self.engine.stop()
             from PyQt5.QtWidgets import QApplication
             QApplication.instance().quit()
+
+    def closeEvent(self, event):
+        """Hide to tray instead of closing."""
+        event.ignore()
+        self.hide()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
