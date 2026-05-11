@@ -153,7 +153,8 @@ class DesktopWidget(QWidget):
         self.btn_pause.setVisible(False)
 
         self.btn_skip = QPushButton("⏭"); self.btn_skip.setObjectName("btn_ctrl")
-        self.btn_skip.setFixedWidth(40); self.btn_skip.clicked.connect(self.engine.skip_slot)
+        self.btn_skip.setFixedWidth(40)
+        self.btn_skip.clicked.connect(lambda: self.engine.skip_slot())
         self.btn_skip.setVisible(False)
 
         btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_pause); btn_row.addWidget(self.btn_skip)

@@ -167,10 +167,12 @@ class SlotOrderDialog(QDialog):
             elif is_done:  ttxt = f"✅ {ttxt}"
             elif is_current: ttxt = f"▶ {ttxt}"
             t_lbl = QLabel(ttxt); t_lbl.setObjectName("lbl_slot_title")
-            pri   = slot.get("task_priority", 2)
-            color = PRIORITY_COLORS.get(pri, "#89b4fa")
-            part  = slot.get("slot_of_task", "")
-            s_lbl = QLabel(f"{slot['duration']}m  ·  part {part}  ·  {PRIORITY_LABELS.get(pri,'')}")
+            pri      = slot.get("task_priority", 2)
+            color    = PRIORITY_COLORS.get(pri, "#89b4fa")
+            part     = slot.get("slot_of_task", "")
+            category = slot.get("task_category", "")
+            cat_str  = f"  ·  📁 {category}" if category else ""
+            s_lbl = QLabel(f"{slot['duration']}m  ·  part {part}  ·  {PRIORITY_LABELS.get(pri,'')}{cat_str}")
             s_lbl.setObjectName("lbl_slot_sub")
             s_lbl.setStyleSheet(f"color:{color};")
             info.addWidget(t_lbl); info.addWidget(s_lbl)

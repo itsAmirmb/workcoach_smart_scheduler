@@ -386,7 +386,7 @@ class WorkspaceEditDialog(QDialog):
 
 class WorkspaceBar(QWidget):
     """
-    Compact horizontal bar showing workspace dots.
+    Compact horizontal bar showing current workspace.
     Used inside the desktop widget header.
     """
     switch_requested = pyqtSignal()
@@ -394,31 +394,32 @@ class WorkspaceBar(QWidget):
     def __init__(self, wm: WorkspaceManager, parent=None):
         super().__init__(parent)
         self.wm = wm
+        # Create layout once — refresh() only updates the button
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(4)
+        self._btn = None
         self._build()
 
     def _build(self):
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        info  = self.wm.current_workspace_info()
+        color = info.get("color", "#89b4fa")
+        icon  = info.get("icon", "📁")
+        name  = info.get("name", "Default")
 
-        active = self.wm.current_workspace_id()
-        info   = self.wm.current_workspace_info()
-        color  = info.get("color", "#89b4fa")
-        icon   = info.get("icon", "📁")
-        name   = info.get("name", "Default")
+        if self._btn is None:
+            self._btn = QPushButton()
+            self._btn.clicked.connect(self.switch_requested.emit)
+            self._layout.addWidget(self._btn)
 
-        btn = QPushButton(f"{icon} {name}")
-        btn.setStyleSheet(
+        self._btn.setText(f"{icon} {name}")
+        self._btn.setStyleSheet(
             f"QPushButton{{background:{color}22;color:{color};"
             f"border:1px solid {color}44;border-radius:8px;"
             f"padding:3px 10px;font-size:11px;font-weight:bold;}}"
             f"QPushButton:hover{{background:{color}44;}}"
         )
-        btn.clicked.connect(self.switch_requested.emit)
-        layout.addWidget(btn)
 
     def refresh(self):
-        while self.layout().count():
-            item = self.layout().takeAt(0)
-            if item.widget(): item.widget().deleteLater()
+        """Update button text/color for the new active workspace."""
         self._build()
