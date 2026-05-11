@@ -157,7 +157,12 @@ class DesktopWidget(QWidget):
         self.btn_skip.clicked.connect(lambda: self.engine.skip_slot())
         self.btn_skip.setVisible(False)
 
-        btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_pause); btn_row.addWidget(self.btn_skip)
+        self.btn_stop = QPushButton("⏹"); self.btn_stop.setObjectName("btn_stop")
+        self.btn_stop.setFixedWidth(40); self.btn_stop.setToolTip("Stop session")
+        self.btn_stop.clicked.connect(self._on_stop); self.btn_stop.setVisible(False)
+
+        btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_pause)
+        btn_row.addWidget(self.btn_skip); btn_row.addWidget(self.btn_stop)
         layout.addLayout(btn_row)
 
     def _refresh_ui(self):
@@ -221,6 +226,7 @@ class DesktopWidget(QWidget):
         is_idle = state in ("idle","finished")
         self.btn_start.setVisible(is_idle)
         self.btn_pause.setVisible(not is_idle); self.btn_skip.setVisible(not is_idle)
+        self.btn_stop.setVisible(not is_idle)
         self.btn_pause.setText("▶" if state == "paused" else "⏸")
 
     def _play_sound(self):
@@ -235,6 +241,17 @@ class DesktopWidget(QWidget):
     def _on_pause_resume(self):
         if self.engine.state == "running": self.engine.pause()
         else: self.engine.resume()
+
+    def _on_stop(self):
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Stop Session")
+        mb.setText("Stop the current session?\nYour progress so far will be saved.")
+        mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        mb.setDefaultButton(QMessageBox.No)
+        if mb.exec_() == QMessageBox.Yes:
+            self.engine.stop()
+            self._apply_state("idle")
+            self._refresh_ui()
 
     def _open_slot_order(self):
         from slot_order_dialog import SlotOrderDialog
@@ -294,6 +311,8 @@ class DesktopWidget(QWidget):
             QPushButton#btn_icon:hover{color:#cdd6f4;}
             QPushButton#btn_exit{background:transparent;color:#7f849c;border:none;font-size:14px;}
             QPushButton#btn_exit:hover{color:#f38ba8;}
+            QPushButton#btn_stop{background:#f38ba822;color:#f38ba8;border:1px solid #f38ba844;border-radius:8px;padding:8px;font-size:14px;}
+            QPushButton#btn_stop:hover{background:#f38ba844;}
             QProgressBar#slot_progress{background:#313244;border-radius:3px;}
             QProgressBar#slot_progress::chunk{background:#89b4fa;border-radius:3px;}
             QProgressBar#session_progress{background:#313244;border-radius:2px;}

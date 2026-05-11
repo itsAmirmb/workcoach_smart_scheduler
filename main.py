@@ -81,6 +81,8 @@ class WorkCoachApp:
             self.engine.on_session_end   = lambda:       self.widget._bridge.session_ended.emit()
             self.engine.on_state_change  = lambda s:     self.widget._bridge.state_changed.emit(s)
             self.widget.ws_bar.refresh()
+            # Force button state reset — new engine is always "idle"
+            self.widget._apply_state("idle")
             self.widget._refresh_ui()
 
     def _switch_workspace(self, ws_id: str):
