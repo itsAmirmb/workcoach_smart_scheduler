@@ -9,7 +9,7 @@ import time
 import uuid
 from datetime import datetime
 from db_manager import DatabaseManager
-from smart_scheduler import SmartScheduler
+from smart_scheduler import SmartScheduler as Scheduler
 
 
 class TimerEngine:
@@ -34,6 +34,7 @@ class TimerEngine:
         self.on_slot_complete  = None
         self.on_session_end    = None
         self.on_state_change   = None
+        self.on_break_ended    = None   # called when break finishes — waiting for user
 
     def start(self):
         if self.state not in ("idle", "finished"):
@@ -61,8 +62,13 @@ class TimerEngine:
         if self.state == "paused":
             self._set_state("running")
 
+    def confirm_continue(self):
+        """User confirmed they are ready after a break. Resume work."""
+        if self.state == "waiting":
+            self._set_state("running")
+
     def skip_slot(self):
-        if self.state in ("running", "paused"):
+        if self.state in ("running", "paused", "waiting"):
             self._advance_slot()
 
     def stop(self):
@@ -114,20 +120,31 @@ class TimerEngine:
                     if self.elapsed_sec >= slot["duration"] * 60:
                         self._advance_slot()
                 else:
-                    self._finish_session()
+                    # _advance_slot may have already called _finish_session
+                    if self.state not in ("finished", "idle"):
+                        self._finish_session()
                     break
             else:
                 time.sleep(0.2)
 
     def _advance_slot(self):
         completed = self.current_slot
+        was_break = completed is not None and completed["type"] in ("short_break","long_break")
+
         self.current_index += 1
         self.elapsed_sec    = 0
         next_s = self.current_slot
+
         if self.on_slot_complete:
             self.on_slot_complete(completed, next_s)
+
         if next_s is None:
             self._finish_session()
+        elif was_break:
+            # Break finished — pause and wait for user to confirm they are ready
+            self._set_state("waiting")
+            if self.on_break_ended:
+                self.on_break_ended(completed["type"])
 
     def _finish_session(self):
         self._set_state("finished")

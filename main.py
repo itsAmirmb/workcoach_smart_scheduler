@@ -163,7 +163,7 @@ class WorkCoachApp:
 
     def _open_panel(self):
         if self.panel is None or not self.panel.isVisible():
-            self.panel = ManagementPanel(self.db, self.scheduler)
+            self.panel = ManagementPanel(self.db, self.scheduler, widget_ref=self.widget)
         self.panel.show()
         self.panel.raise_()
         self.panel.activateWindow()

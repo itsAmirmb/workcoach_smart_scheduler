@@ -379,10 +379,11 @@ class CategoryManagerDialog(QDialog):
 
 class ManagementPanel(QMainWindow):
 
-    def __init__(self, db: DatabaseManager, scheduler: SmartScheduler = None):
+    def __init__(self, db: DatabaseManager, scheduler: SmartScheduler = None, widget_ref=None):
         super().__init__()
-        self.db        = db
-        self.scheduler = scheduler or SmartScheduler(db)
+        self.db         = db
+        self.scheduler  = scheduler or SmartScheduler(db)
+        self.widget_ref = widget_ref
         self._group_widgets: list = []
 
         self.setWindowTitle("WorkCoach — Management Panel")
@@ -633,12 +634,14 @@ class ManagementPanel(QMainWindow):
         grp_ui = QGroupBox("🎨 Appearance"); form3 = QFormLayout(grp_ui)
         self.spin_opacity = QDoubleSpinBox(); self.spin_opacity.setRange(0.3,1.0); self.spin_opacity.setSingleStep(0.05)
         self.spin_opacity.setValue(cfg.get("widget_opacity",0.92))
-        self.spin_width = QSpinBox(); self.spin_width.setRange(220,500); self.spin_width.setSuffix(" px")
-        self.spin_width.setValue(cfg.get("widget_width",300))
+        self.spin_scale = QDoubleSpinBox(); self.spin_scale.setRange(0.7,2.5); self.spin_scale.setSingleStep(0.1)
+        self.spin_scale.setDecimals(1); self.spin_scale.setSuffix("x")
+        self.spin_scale.setValue(cfg.get("ui_scale",1.0))
+        self.spin_scale.setToolTip("0.8=small  1.0=normal  1.5=large  2.0=xlarge")
         self.chk_transp = QCheckBox("Transparent background"); self.chk_transp.setChecked(cfg.get("widget_transparent_bg",True))
         self.chk_aot    = QCheckBox("Always on top");          self.chk_aot.setChecked(cfg.get("widget_always_on_top",True))
         form3.addRow("Opacity:", self.spin_opacity)
-        form3.addRow("Width:", self.spin_width)
+        form3.addRow("UI Scale:", self.spin_scale)
         form3.addRow("Background:", self.chk_transp)
         form3.addRow("Window:", self.chk_aot)
         layout.addWidget(grp_ui)
@@ -661,17 +664,6 @@ class ManagementPanel(QMainWindow):
         form4.addRow("🌿 Long break:",  self.cmb_snd_long)
         layout.addWidget(grp_snd)
 
-        grp_cat = QGroupBox("📦 Category Diversity"); form_cat = QFormLayout(grp_cat)
-        self.chk_cat_div  = QCheckBox("Enforce category limit per day")
-        self.chk_cat_div.setChecked(cfg.get("category_diversity", False))
-        self.spin_max_cats = QSpinBox(); self.spin_max_cats.setRange(1,10)
-        self.spin_max_cats.setValue(cfg.get("max_categories_per_day", 2))
-        self.spin_max_cats.setEnabled(cfg.get("category_diversity", False))
-        self.chk_cat_div.toggled.connect(self.spin_max_cats.setEnabled)
-        form_cat.addRow("Enable:", self.chk_cat_div)
-        form_cat.addRow("Max categories/day:", self.spin_max_cats)
-        layout.addWidget(grp_cat)
-
         grp_misc = QGroupBox("🧠 Learning"); form5 = QFormLayout(grp_misc)
         self.chk_learning = QCheckBox("Learn from my actual work times"); self.chk_learning.setChecked(cfg.get("learning_enabled",True))
         form5.addRow("Smart estimation:", self.chk_learning)
@@ -689,18 +681,27 @@ class ManagementPanel(QMainWindow):
             work_hours_per_day=float(self.spin_hours.value()),
             sound_enabled=self.chk_sound.isChecked(),
             widget_opacity=self.spin_opacity.value(),
-            widget_width=self.spin_width.value(),
+            ui_scale=self.spin_scale.value(),
             widget_transparent_bg=self.chk_transp.isChecked(),
             widget_always_on_top=self.chk_aot.isChecked(),
             sound_work_start=self.cmb_snd_work.currentData(),
             sound_short_break_start=self.cmb_snd_short.currentData(),
             sound_long_break_start=self.cmb_snd_long.currentData(),
             learning_enabled=self.chk_learning.isChecked(),
-            category_diversity=self.chk_cat_div.isChecked(),
-            max_categories_per_day=self.spin_max_cats.value(),
         )
         mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
         mb.setWindowTitle("Saved"); mb.setText("Settings saved ✅"); mb.exec_()
+        # Apply visual settings immediately to widget without restart
+        if self.widget_ref:
+            try:
+                cfg = self.db.get_config()
+                self.widget_ref.setWindowOpacity(cfg.get("widget_opacity", 0.92))
+                scale = cfg.get("ui_scale", 1.0)
+                self.widget_ref.setFixedWidth(int(300 * scale))
+                self.widget_ref._apply_style()   # re-applies all scaled styles
+                self.widget_ref.update()
+            except Exception:
+                pass
 
     def _apply_style(self):
         self.setStyleSheet("""

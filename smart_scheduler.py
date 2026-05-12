@@ -209,10 +209,16 @@ class SmartScheduler:
                 avail   = max(hours_until_dl, 0.1)
                 urgency = rem_hours / avail        # > 1 means we're already late
 
-            # Completion boost — tasks more than 60% done are close to finish
-            comp_boost = 1.3 if progress >= 60 else 1.0
+            # Score = urgency component + completion bonus
+            # Completion bonus is ADDITIVE so high-progress tasks win
+            # even when remaining work is small (and thus urgency is low)
+            # Bonus = priority_weight * (progress/100)^2 * 10
+            # e.g. 90% P2 → 3.0 * 0.81 * 10 = 24.3  (beats most fresh tasks)
+            #      50% P3 → 8.0 * 0.25 * 10 = 20.0
+            #       0% P3 → 0 bonus, only urgency counts
+            completion_bonus = p_wt * (progress / 100) ** 2 * 10
 
-            score = p_wt * urgency * comp_boost
+            score = p_wt * urgency + completion_bonus
 
             # Feasibility: can we finish before deadline?
             avail_min = self._available_minutes_until(

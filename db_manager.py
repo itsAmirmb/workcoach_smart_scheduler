@@ -26,7 +26,7 @@ DEFAULT_CONFIG = {
     "learning_enabled":        True,
     "categories":         ["General"],
     # Widget appearance
-    "widget_width":        300,
+    "ui_scale":            1.0,    # global scale: 0.8=small 1.0=normal 1.5=large 2.0=xlarge
     "widget_always_on_top": True,
     "widget_transparent_bg": True,
     # Sounds  (winsound system sounds: "default","asterisk","exclamation","question","critical")

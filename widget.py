@@ -35,6 +35,7 @@ class _Bridge(QObject):
     session_ended  = pyqtSignal()
     state_changed  = pyqtSignal(str)
     slot_completed = pyqtSignal()
+    break_ended    = pyqtSignal(str)
 
 
 PRIORITY_COLORS = {1:"#a6e3a1", 2:"#89b4fa", 3:"#fab387", 4:"#f38ba8"}
@@ -61,10 +62,17 @@ class DesktopWidget(QWidget):
         self.wm             = wm
         self._drag_pos      = QPoint()
 
+        # Alarm fields — must exist before any signal can fire _apply_state
+        self._alarm_timer  = QTimer()
+        self._alarm_timer.timeout.connect(self._alarm_tick)
+        self._alarm_secs   = 0
+        self._alarm_active = False
+
         self._bridge = _Bridge()
         self._bridge.session_ended.connect(self._show_review)
         self._bridge.state_changed.connect(self._apply_state)
         self._bridge.slot_completed.connect(self._play_sound)
+        self._bridge.break_ended.connect(self._on_break_ended)
 
         self.engine.on_tick          = lambda e, t, s: None
         self.engine.on_slot_complete = lambda c, n: self._bridge.slot_completed.emit()
@@ -83,24 +91,20 @@ class DesktopWidget(QWidget):
         self._refresh_ui()
 
     def _setup_window(self):
-        cfg         = self.db.get_config()
-        transparent = cfg.get("widget_transparent_bg", True)
-        always_top  = cfg.get("widget_always_on_top",  True)
+        cfg        = self.db.get_config()
+        always_top = cfg.get("widget_always_on_top", True)
 
         flags = Qt.FramelessWindowHint | Qt.Tool
         if always_top:
             flags |= Qt.WindowStaysOnTopHint
         self.setWindowFlags(flags)
 
-        if transparent:
-            self.setAttribute(Qt.WA_TranslucentBackground, True)
-        else:
-            self.setAttribute(Qt.WA_TranslucentBackground, False)
-
+        # Always keep TranslucentBackground — controls rounded corners
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
+        scale = cfg.get("ui_scale", 1.0)
         self.setWindowOpacity(cfg.get("widget_opacity", 0.92))
-        w = cfg.get("widget_width", 300)
-        self.setFixedWidth(max(220, min(500, w)))
+        self.setFixedWidth(int(300 * scale))
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
@@ -191,7 +195,13 @@ class DesktopWidget(QWidget):
         self.btn_stop.setFixedWidth(40); self.btn_stop.setToolTip("Stop session")
         self.btn_stop.clicked.connect(self._on_stop); self.btn_stop.setVisible(False)
 
-        btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_pause)
+        self.btn_confirm = QPushButton("\u25b6 I'm Ready!")
+        self.btn_confirm.setObjectName("btn_confirm")
+        self.btn_confirm.clicked.connect(self._on_confirm)
+        self.btn_confirm.setVisible(False)
+
+        btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_confirm)
+        btn_row.addWidget(self.btn_pause)
         btn_row.addWidget(self.btn_skip); btn_row.addWidget(self.btn_stop)
         layout.addLayout(btn_row)
 
@@ -204,6 +214,13 @@ class DesktopWidget(QWidget):
             self.lbl_task.setText("All done! 🎉" if state == "finished" else "Press Start to begin ↓")
             self.lbl_timer.setText("--:--"); self.lbl_priority.setText(""); self.slot_progress.setValue(0)
             return
+
+        if state == "waiting":
+            nxt = self.engine.current_slot
+            nxt_name = (nxt["task_title"] if nxt and nxt.get("task_title") else "next slot")
+            self.lbl_slot_type.setText("⏸ Break done — are you ready?")
+            self.lbl_task.setText(f"Next up: {nxt_name}")
+            self.lbl_priority.setText(""); self.lbl_timer.setText("⏳"); return
 
         if slot["type"] == "work":
             self.lbl_slot_type.setText(f"🔥 Work  ·  {slot.get('slot_of_task','')}")
@@ -253,11 +270,20 @@ class DesktopWidget(QWidget):
         dlg.exec_(); self._refresh_ui()
 
     def _apply_state(self, state: str):
-        is_idle = state in ("idle","finished")
+        is_idle    = state in ("idle","finished")
+        is_waiting = state == "waiting"
+        is_running = state in ("running","paused")
         self.btn_start.setVisible(is_idle)
-        self.btn_pause.setVisible(not is_idle); self.btn_skip.setVisible(not is_idle)
-        self.btn_stop.setVisible(not is_idle)
+        self.btn_confirm.setVisible(is_waiting)
+        self.btn_pause.setVisible(is_running)
+        self.btn_skip.setVisible(is_running or is_waiting)
+        self.btn_stop.setVisible(is_running or is_waiting)
         self.btn_pause.setText("▶" if state == "paused" else "⏸")
+        if is_idle or is_running:
+            self._alarm_active = False
+            self._alarm_timer.stop()
+            self._alarm_secs = 0
+            self.btn_confirm.setText("▶ I'm Ready!")
 
     def _play_sound(self):
         # called when a slot COMPLETES — play sound for the NEXT slot
@@ -283,6 +309,30 @@ class DesktopWidget(QWidget):
     def _on_pause_resume(self):
         if self.engine.state == "running": self.engine.pause()
         else: self.engine.resume()
+
+    def _on_break_ended(self, break_type: str):
+        self._alarm_secs   = 0
+        self._alarm_active = True
+        self._alarm_timer.start(1000)
+        self._apply_state("waiting")
+
+    def _on_confirm(self):
+        self._alarm_active = False
+        self._alarm_timer.stop()
+        self._alarm_secs = 0
+        self.btn_confirm.setText("\u25b6 I'm Ready!")
+        self.engine.confirm_continue()
+
+    def _alarm_tick(self):
+        if not self._alarm_active:
+            self._alarm_timer.stop(); return
+        self._alarm_secs += 1
+        if self._alarm_secs >= 15 and self._alarm_secs % 3 == 0:
+            _play_system_sound("critical")
+        if self._alarm_secs < 15:
+            self.btn_confirm.setText(f"\u25b6 I'm Ready!  ({15 - self._alarm_secs}s)")
+        else:
+            self.btn_confirm.setText("\U0001f514 I'm Ready!  (alarm!)")
 
     def _on_stop(self):
         mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
@@ -335,39 +385,65 @@ class DesktopWidget(QWidget):
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
         path = QPainterPath(); path.addRoundedRect(QRectF(self.rect()), 16, 16)
         cfg = self.db.get_config()
-        if cfg.get("widget_transparent_bg", True):
-            # Semi-transparent dark background
-            p.fillPath(path, QColor(30, 30, 46, 220))
-        else:
-            # Fully opaque dark background
-            p.fillPath(path, QColor(30, 30, 46, 255))
+        # transparent=True → semi-transparent (alpha 200), False → fully opaque (alpha 255)
+        alpha = 200 if cfg.get("widget_transparent_bg", True) else 255
+        p.fillPath(path, QColor(30, 30, 46, alpha))
 
     def _load_position(self):
         pos = self.db.get_config().get("widget_position", [50, 50])
         self.move(pos[0], pos[1])
 
     def _apply_style(self):
-        self.setStyleSheet("""
-            QWidget { color:#cdd6f4; font-family:'Segoe UI'; }
-            QLabel#lbl_app      { font-size:12px; color:#89b4fa; font-weight:bold; }
-            QLabel#lbl_slot_type{ font-size:12px; color:#a6adc8; }
-            QLabel#lbl_task     { font-size:14px; font-weight:bold; color:#cdd6f4; }
-            QLabel#lbl_timer    { font-size:42px; font-weight:bold; color:#cdd6f4; }
-            QLabel#lbl_small    { font-size:10px; color:#7f849c; }
-            QPushButton#btn_start{background:#a6e3a1;color:#1e1e2e;border:none;
-                border-radius:8px;padding:8px;font-size:13px;font-weight:bold;}
-            QPushButton#btn_start:hover{background:#c9f0c5;}
-            QPushButton#btn_ctrl{background:#313244;color:#cdd6f4;border:none;
-                border-radius:8px;padding:8px;font-size:14px;}
-            QPushButton#btn_ctrl:hover{background:#45475a;}
-            QPushButton#btn_icon{background:transparent;color:#a6adc8;border:none;font-size:16px;}
-            QPushButton#btn_icon:hover{color:#cdd6f4;}
-            QPushButton#btn_exit{background:transparent;color:#7f849c;border:none;font-size:14px;}
-            QPushButton#btn_exit:hover{color:#f38ba8;}
-            QPushButton#btn_stop{background:#f38ba822;color:#f38ba8;border:1px solid #f38ba844;border-radius:8px;padding:8px;font-size:14px;}
-            QPushButton#btn_stop:hover{background:#f38ba844;}
-            QProgressBar#slot_progress{background:#313244;border-radius:3px;}
-            QProgressBar#slot_progress::chunk{background:#89b4fa;border-radius:3px;}
-            QProgressBar#session_progress{background:#313244;border-radius:2px;}
-            QProgressBar#session_progress::chunk{background:#a6e3a1;border-radius:2px;}
+        cfg   = self.db.get_config()
+        scale = cfg.get("ui_scale", 1.0)
+        s     = scale   # shorthand
+
+        # Base sizes scaled
+        f_small  = max(8,  int(10 * s))
+        f_normal = max(10, int(12 * s))
+        f_large  = max(12, int(14 * s))
+        f_timer  = max(28, int(42 * s))
+        f_app    = max(10, int(12 * s))
+        btn_pad  = max(4,  int(8  * s))
+        pb_h     = max(4,  int(6  * s))
+        pb_h2    = max(3,  int(4  * s))
+        br       = max(6,  int(8  * s))   # border radius
+        h_sz     = max(20, int(28 * s))   # header button size
+
+        self.setStyleSheet(f"""
+            QWidget {{ color:#cdd6f4; font-family:'Segoe UI'; font-size:{f_normal}px; }}
+            QLabel#lbl_app      {{ font-size:{f_app}px; color:#89b4fa; font-weight:bold; }}
+            QLabel#lbl_slot_type{{ font-size:{f_small}px; color:#a6adc8; }}
+            QLabel#lbl_task     {{ font-size:{f_large}px; font-weight:bold; color:#cdd6f4; }}
+            QLabel#lbl_timer    {{ font-size:{f_timer}px; font-weight:bold; color:#cdd6f4; }}
+            QLabel#lbl_small    {{ font-size:{f_small - 1}px; color:#7f849c; }}
+            QPushButton#btn_start{{background:#a6e3a1;color:#1e1e2e;border:none;
+                border-radius:{br}px;padding:{btn_pad}px;font-size:{f_normal}px;font-weight:bold;}}
+            QPushButton#btn_start:hover{{background:#c9f0c5;}}
+            QPushButton#btn_confirm{{background:#a6e3a1;color:#1e1e2e;border:none;
+                border-radius:{br}px;padding:{btn_pad}px;font-size:{f_small}px;font-weight:bold;}}
+            QPushButton#btn_confirm:hover{{background:#c9f0c5;}}
+            QPushButton#btn_ctrl{{background:#313244;color:#cdd6f4;border:none;
+                border-radius:{br}px;padding:{btn_pad}px;font-size:{f_large}px;}}
+            QPushButton#btn_ctrl:hover{{background:#45475a;}}
+            QPushButton#btn_icon{{background:transparent;color:#a6adc8;border:none;font-size:{f_large}px;}}
+            QPushButton#btn_icon:hover{{color:#cdd6f4;}}
+            QPushButton#btn_exit{{background:transparent;color:#7f849c;border:none;font-size:{f_normal}px;}}
+            QPushButton#btn_exit:hover{{color:#f38ba8;}}
+            QPushButton#btn_stop{{background:#f38ba822;color:#f38ba8;
+                border:1px solid #f38ba844;border-radius:{br}px;
+                padding:{btn_pad}px;font-size:{f_large}px;}}
+            QPushButton#btn_stop:hover{{background:#f38ba844;}}
+            QProgressBar#slot_progress{{background:#313244;border-radius:{pb_h//2}px;}}
+            QProgressBar#slot_progress::chunk{{background:#89b4fa;border-radius:{pb_h//2}px;}}
+            QProgressBar#session_progress{{background:#313244;border-radius:{pb_h2//2}px;}}
+            QProgressBar#session_progress::chunk{{background:#a6e3a1;border-radius:{pb_h2//2}px;}}
         """)
+        # Also fix header button sizes
+        for btn_name in ("btn_order","btn_panel","btn_exit"):
+            btn = getattr(self, btn_name, None)
+            if btn: btn.setFixedSize(int(28*s), int(28*s))
+        self.slot_progress.setFixedHeight(pb_h)
+        self.session_progress.setFixedHeight(pb_h2)
+
+
