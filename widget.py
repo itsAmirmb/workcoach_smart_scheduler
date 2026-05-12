@@ -134,7 +134,7 @@ class DesktopWidget(QWidget):
 
         self.btn_exit = QPushButton("✕")
         self.btn_exit.setFixedSize(28,28); self.btn_exit.setObjectName("btn_exit")
-        self.btn_exit.setToolTip("Exit WorkCoach"); self.btn_exit.clicked.connect(self._confirm_exit)
+        self.btn_exit.setToolTip("Hide to tray"); self.btn_exit.clicked.connect(self.hide)
         header.addWidget(self.btn_exit)
         layout.addLayout(header)
 

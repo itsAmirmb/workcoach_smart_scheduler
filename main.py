@@ -127,13 +127,28 @@ class WorkCoachApp:
             if act is None:
                 menu.addSeparator()
             else:
-                a = QAction(act[0]); a.triggered.connect(act[1]); menu.addAction(a)
+                a = QAction(act[0], menu)   # parent=menu prevents garbage collection
+                a.triggered.connect(act[1])
+                menu.addAction(a)
 
+        menu.setStyleSheet("""
+            QMenu {
+                background:#1e1e2e; color:#cdd6f4;
+                border:1px solid #313244; font-family:'Segoe UI'; font-size:13px;
+                padding:4px;
+            }
+            QMenu::item { padding:8px 24px; border-radius:4px; }
+            QMenu::item:selected { background:#313244; color:#cdd6f4; }
+            QMenu::separator { background:#313244; height:1px; margin:4px 8px; }
+        """)
         self.tray.setContextMenu(menu)
-        self.tray.activated.connect(
-            lambda r: (self.widget.show(), self.widget.raise_())
-            if r == QSystemTrayIcon.DoubleClick else None
-        )
+        # Left-click OR double-click → show widget
+        def _tray_activated(reason):
+            if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+                self.widget.show()
+                self.widget.raise_()
+                self.widget.activateWindow()
+        self.tray.activated.connect(_tray_activated)
         self.tray.show()
 
     # ── Workspace Switcher ────────────────────────────────────────────────────

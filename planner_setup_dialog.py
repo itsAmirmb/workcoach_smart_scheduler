@@ -231,9 +231,13 @@ class PlannerSetupDialog(QDialog):
         self.spin_long_brk.setValue(p.long_break_min)
         self.spin_long_after.setValue(p.slots_before_long)
         self.spin_max_consec.setValue(p.max_consecutive_slots)
+        # Disconnect signal during populate to avoid setEnabled overriding setValue
+        self.chk_cat_div.toggled.disconnect()
         self.chk_cat_div.setChecked(p.category_diversity)
         self.spin_max_cats.setValue(p.max_categories_per_day)
         self.spin_max_cats.setEnabled(p.category_diversity)
+        # Reconnect
+        self.chk_cat_div.toggled.connect(self.spin_max_cats.setEnabled)
         self.slider_variety.setValue(p.variety_level)
         self.chk_sound.setChecked(p.sound_enabled)
         self.spin_opacity.setValue(p.widget_opacity)

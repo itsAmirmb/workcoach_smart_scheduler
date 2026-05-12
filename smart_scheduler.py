@@ -115,8 +115,10 @@ class SmartScheduler:
             long_break_min      = cfg.get("long_break_minutes",  20),
             work_slot_min       = cfg.get("work_slot_minutes",   25),
             slots_before_long   = cfg.get("slots_before_long_break", 4),
-            max_consecutive_slots = cfg.get("max_consecutive_slots", 2),
-            sound_enabled       = cfg.get("sound_enabled",       True),
+            max_consecutive_slots  = cfg.get("max_consecutive_slots",    2),
+            category_diversity     = cfg.get("category_diversity",     False),
+            max_categories_per_day = cfg.get("max_categories_per_day",  2),
+            sound_enabled          = cfg.get("sound_enabled",           True),
             widget_opacity      = cfg.get("widget_opacity",      0.92),
             learning_enabled    = cfg.get("learning_enabled",    True),
         )
@@ -339,26 +341,48 @@ class SmartScheduler:
         max_cats      = profile.max_categories_per_day
 
         if cat_diversity:
-            candidates: List[ScoredTask] = []
-            seen_cats: set = set()
+            import math
+            # When diversity is ON, effective task count = max(variety, max_cats)
+            # so every required category gets at least one representative
+            effective_tasks = max(max_tasks, max_cats)
+            per_cat_limit   = max(1, math.ceil(effective_tasks / max(max_cats, 1)))
+
+            # Group tasks by category (preserve score order within each group)
+            cat_groups: dict = {}
             for st in scored:
-                if len(candidates) >= max_tasks:
-                    break
                 cat = st.task.get("category", "General")
-                # Allow if: category already seen OR under category limit
-                if cat in seen_cats or len(seen_cats) < max_cats:
-                    candidates.append(st)
-                    seen_cats.add(cat)
-                # Skip tasks from new categories when at category limit
-                # Unless no allowed-category tasks remain
-                else:
-                    has_allowed = any(
-                        s.task.get("category","General") in seen_cats
-                        for s in scored if s not in candidates
-                    )
-                    if not has_allowed:
+                cat_groups.setdefault(cat, []).append(st)
+
+            # Round-robin selection: pick per_cat_limit tasks from each category
+            # Priority: categories with highest-scored first task go first
+            sorted_cats = sorted(
+                cat_groups.keys(),
+                key=lambda c: cat_groups[c][0].score,
+                reverse=True
+            )
+            # Only take up to max_cats categories
+            active_cats = sorted_cats[:max_cats]
+
+            candidates: List[ScoredTask] = []
+            # Fill round-robin: 1 from each cat, then 2nd from each, etc.
+            for round_n in range(per_cat_limit):
+                for cat in active_cats:
+                    tasks_in_cat = cat_groups.get(cat, [])
+                    if round_n < len(tasks_in_cat):
+                        st = tasks_in_cat[round_n]
+                        if st not in candidates:
+                            candidates.append(st)
+
+            # Trim to effective_tasks if we have too many
+            candidates = candidates[:effective_tasks]
+
+            # If still short, fill from remaining scored tasks
+            if len(candidates) < max_tasks:
+                for st in scored:
+                    if len(candidates) >= max_tasks:
+                        break
+                    if st not in candidates:
                         candidates.append(st)
-                        seen_cats.add(cat)
         else:
             candidates = scored[:max_tasks]
 
