@@ -197,7 +197,7 @@ class DesktopWidget(QWidget):
 
         self.btn_skip = QPushButton("⏭"); self.btn_skip.setObjectName("btn_ctrl")
         self.btn_skip.setFixedWidth(40)
-        self.btn_skip.clicked.connect(lambda: self.engine.skip_slot())
+        self.btn_skip.clicked.connect(self._on_skip)   
         self.btn_skip.setVisible(False)
 
         self.btn_stop = QPushButton("⏹"); self.btn_stop.setObjectName("btn_stop")
@@ -322,10 +322,14 @@ class DesktopWidget(QWidget):
         self.engine.start()
 
     def _on_pause_resume(self):
-        if self.engine.state == "running": self.engine.pause()
-        else: self.engine.resume()
+        if self.engine.state == "running":
+            self.engine.pause()
+            self._snd.stop_all()   
+        else:
+            self.engine.resume()
 
     def _on_stop(self):
+        self._snd.stop_all()
         mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
         mb.setWindowTitle("Stop Session")
         mb.setText("Stop the current session?\nYour progress so far will be saved.")
@@ -401,10 +405,16 @@ class DesktopWidget(QWidget):
         pos = self.db.get_config().get("widget_position", [50, 50])
         self.move(pos[0], pos[1])
 
+    def _on_skip(self):
+        self._snd.stop_all()
+        self.engine.skip_slot()    
+    
+
     def _apply_style(self):
         cfg   = self.db.get_config()
         scale = cfg.get("ui_scale", 1.0)
         s     = scale   # shorthand
+    
 
         # Base sizes scaled
         f_small  = max(8,  int(10 * s))
