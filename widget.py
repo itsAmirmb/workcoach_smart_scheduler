@@ -62,33 +62,42 @@ class DesktopWidget(QWidget):
         self.wm             = wm
         self._drag_pos      = QPoint()
 
-        # Alarm fields — must exist before any signal can fire _apply_state
+        # ── 1. SoundManager (must be first — methods use it) ─────────────────
+        from sound_manager import SoundManager
+        self._snd = SoundManager(db)
+
+        # ── 2. Alarm fields ───────────────────────────────────────────────────
         self._alarm_timer  = QTimer()
         self._alarm_timer.timeout.connect(self._alarm_tick)
         self._alarm_secs   = 0
         self._alarm_active = False
 
+        # ── 3. Thread-safe bridge ─────────────────────────────────────────────
         self._bridge = _Bridge()
         self._bridge.session_ended.connect(self._show_review)
         self._bridge.state_changed.connect(self._apply_state)
         self._bridge.slot_completed.connect(self._play_sound)
         self._bridge.break_ended.connect(self._on_break_ended)
 
+        # ── 4. Engine callbacks ───────────────────────────────────────────────
         self.engine.on_tick          = lambda e, t, s: None
         self.engine.on_slot_complete = lambda c, n: self._bridge.slot_completed.emit()
-        self._next_slot_type_cache = None
-        self.engine.on_session_end   = lambda: self._bridge.session_ended.emit()
-        self.engine.on_state_change  = lambda s: self._bridge.state_changed.emit(s)
+        self.engine.on_session_end   = lambda:       self._bridge.session_ended.emit()
+        self.engine.on_state_change  = lambda s:     self._bridge.state_changed.emit(s)
+        self.engine.on_break_ended   = lambda bt:    self._bridge.break_ended.emit(bt)
 
+        # ── 5. UI ─────────────────────────────────────────────────────────────
         self._setup_window()
         self._setup_ui()
         self._apply_style()
         self._load_position()
 
+        # ── 6. Refresh timer ──────────────────────────────────────────────────
         self._ui_timer = QTimer()
         self._ui_timer.timeout.connect(self._refresh_ui)
         self._ui_timer.start(500)
         self._refresh_ui()
+
 
     def _setup_window(self):
         cfg        = self.db.get_config()
@@ -286,53 +295,35 @@ class DesktopWidget(QWidget):
             self.btn_confirm.setText("▶ I'm Ready!")
 
     def _play_sound(self):
-        # called when a slot COMPLETES — play sound for the NEXT slot
+        """Called when a slot completes — play sound for the next slot type."""
         nxt = self.engine.next_slot
-        nxt_type = nxt['type'] if nxt else None
-        self._play_slot_sound(nxt_type)
+        if nxt is None:
+            self._snd.play("session_complete")
+        elif nxt["type"] == "short_break":
+            self._snd.play("short_break")
+        elif nxt["type"] == "long_break":
+            self._snd.play("long_break")
+        elif nxt["type"] == "work":
+            self._snd.play("task_start")
 
-    def _play_slot_sound(self, slot_type: str | None):
-        """Play the configured sound for the given slot type."""
-        cfg = self.db.get_config()
-        if not cfg.get("sound_enabled", True):
-            return
-        key_map = {
-            "work":        "sound_work_start",
-            "short_break": "sound_short_break_start",
-            "long_break":  "sound_long_break_start",
-        }
-        key    = key_map.get(slot_type, "sound_short_break_start")
-        sound  = cfg.get(key, "exclamation")
-        _play_system_sound(sound)
 
-    def _on_start(self):     self.engine.start()
+    def _open_slot_order(self):
+        from slot_order_dialog import SlotOrderDialog
+        schedule = self.engine.schedule if self.engine.state in ("running","paused") \
+                   else self.engine.scheduler.build_schedule()
+        if not schedule:
+            from PyQt5.QtWidgets import QMessageBox
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb.setWindowTitle("Empty"); mb.setText("No tasks to display."); mb.exec_(); return
+        SlotOrderDialog(schedule, self.engine, parent=self).exec_()
+
+    def _on_start(self):
+        self._snd.play("session_start")
+        self.engine.start()
+
     def _on_pause_resume(self):
         if self.engine.state == "running": self.engine.pause()
         else: self.engine.resume()
-
-    def _on_break_ended(self, break_type: str):
-        self._alarm_secs   = 0
-        self._alarm_active = True
-        self._alarm_timer.start(1000)
-        self._apply_state("waiting")
-
-    def _on_confirm(self):
-        self._alarm_active = False
-        self._alarm_timer.stop()
-        self._alarm_secs = 0
-        self.btn_confirm.setText("\u25b6 I'm Ready!")
-        self.engine.confirm_continue()
-
-    def _alarm_tick(self):
-        if not self._alarm_active:
-            self._alarm_timer.stop(); return
-        self._alarm_secs += 1
-        if self._alarm_secs >= 15 and self._alarm_secs % 3 == 0:
-            _play_system_sound("critical")
-        if self._alarm_secs < 15:
-            self.btn_confirm.setText(f"\u25b6 I'm Ready!  ({15 - self._alarm_secs}s)")
-        else:
-            self.btn_confirm.setText("\U0001f514 I'm Ready!  (alarm!)")
 
     def _on_stop(self):
         mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
@@ -345,15 +336,32 @@ class DesktopWidget(QWidget):
             self._apply_state("idle")
             self._refresh_ui()
 
-    def _open_slot_order(self):
-        from slot_order_dialog import SlotOrderDialog
-        schedule = self.engine.schedule if self.engine.state in ("running","paused") \
-                   else self.engine.scheduler.build_schedule()
-        if not schedule:
-            from PyQt5.QtWidgets import QMessageBox
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
-            mb.setWindowTitle("Empty"); mb.setText("No tasks to display."); mb.exec_(); return
-        SlotOrderDialog(schedule, self.engine, parent=self).exec_()
+    def _on_break_ended(self, break_type: str):
+        self._alarm_secs   = 0
+        self._alarm_active = True
+        self._alarm_timer.start(1000)
+        self._snd.start_alarm()
+        self._apply_state("waiting")
+
+    def _on_confirm(self):
+        self._alarm_active = False
+        self._alarm_timer.stop()
+        self._snd.stop_alarm()
+        self._alarm_secs = 0
+        self.btn_confirm.setText("\u25b6 I'm Ready!")
+        self.engine.confirm_continue()
+        self._snd.play("task_start")
+
+    def _alarm_tick(self):
+        if not self._alarm_active:
+            self._alarm_timer.stop(); return
+        self._alarm_secs += 1
+        cfg  = self.db.get_config()
+        wait = cfg.get("wait_before_alarm", 15)
+        if self._alarm_secs < wait:
+            self.btn_confirm.setText(f"\u25b6 I'm Ready!  ({wait - self._alarm_secs}s)")
+        else:
+            self.btn_confirm.setText("\U0001f514 I'm Ready!  (alarm!)")
 
     def _confirm_exit(self):
         mb = QMessageBox(self)

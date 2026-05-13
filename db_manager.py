@@ -21,18 +21,25 @@ DEFAULT_CONFIG = {
     "theme":                 "dark",
     "widget_position":     [50, 50],
     "widget_opacity":           0.92,
-    "sound_enabled":           True,
+    "sound_enabled":            True,
     "notify_before_deadline":    30,
-    "learning_enabled":        True,
-    "categories":         ["General"],
+    "learning_enabled":         True,
+    "categories":          ["General"],
     # Widget appearance
-    "ui_scale":            1.0,    # global scale: 0.8=small 1.0=normal 1.5=large 2.0=xlarge
+    "ui_scale":             1.0,
     "widget_always_on_top": True,
     "widget_transparent_bg": True,
-    # Sounds  (winsound system sounds: "default","asterisk","exclamation","question","critical")
-    "sound_work_start":        "asterisk",
-    "sound_short_break_start": "exclamation",
-    "sound_long_break_start":  "question",
+    # Sound events (value: "system:asterisk" | "file:C:/path.wav" | "mute")
+    "sound_session_start":    "system:asterisk",
+    "sound_short_break":      "system:exclamation",
+    "sound_long_break":       "system:question",
+    "sound_confirm_screen":   "system:critical",
+    "sound_task_start":       "system:asterisk",
+    "sound_session_complete": "system:default",
+    # Alarm (looping sound on confirm screen)
+    "alarm_enabled":          True,
+    "wait_before_alarm":      15,   # seconds silence before alarm
+    "alarm_loop_delay":        2,   # seconds between repetitions
 }
 
 
@@ -53,6 +60,16 @@ class DatabaseManager:
             self._write(self.sessions_path, [])
         if not self.config_path.exists():
             self._write(self.config_path, DEFAULT_CONFIG)
+        else:
+            # Merge new default keys into existing config (forward-compatible)
+            existing = self._read(self.config_path)
+            updated  = False
+            for k, v in DEFAULT_CONFIG.items():
+                if k not in existing:
+                    existing[k] = v
+                    updated = True
+            if updated:
+                self._write(self.config_path, existing)
 
     @staticmethod
     def _read(path: Path):

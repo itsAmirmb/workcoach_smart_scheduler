@@ -1,7 +1,7 @@
 """
 panel.py
 ────────
-WorkCoach Management Panel — English version
+WorkCoach Management Panel — version with category groups and enhanced sound settings
 """
 
 from datetime import datetime
@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
     QTabWidget, QCheckBox, QDoubleSpinBox, QMessageBox,
     QFrame, QGroupBox, QScrollArea, QProgressBar,
     QInputDialog, QListWidget, QListWidgetItem,
-    QAbstractItemView,
+    QAbstractItemView, QFileDialog,
 )
 from PyQt5.QtCore import Qt, QDateTime
 from PyQt5.QtGui import QFont, QColor
@@ -29,13 +29,12 @@ GROUP_ACCENT_COLORS = [
 ]
 
 DARK_MSG = """
-    QMessageBox,QDialog,QInputDialog{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';}
-    QLabel{background:transparent;color:#cdd6f4;}
-    QLineEdit,QSpinBox,QComboBox{background:#313244;color:#cdd6f4;
-        border:1px solid #45475a;border-radius:6px;padding:4px;}
-    QPushButton{background:#313244;color:#cdd6f4;border:none;border-radius:6px;padding:6px 16px;}
-    QPushButton:hover{background:#45475a;}
-    QPushButton:default{background:#89b4fa;color:#1e1e2e;font-weight:bold;}
+    QMessageBox { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
+    QLabel      { background:transparent; color:#cdd6f4; }
+    QPushButton { background:#313244; color:#cdd6f4; border:none;
+                  border-radius:6px; padding:6px 16px; }
+    QPushButton:hover { background:#45475a; }
+    QPushButton:default { background:#89b4fa; color:#1e1e2e; font-weight:bold; }
 """
 
 
@@ -592,9 +591,11 @@ class ManagementPanel(QMainWindow):
             lines.append(line)
         self.lbl_deadlines.setText("\n".join(lines))
 
-    # ── Settings Tab ──────────────────────────────────────────────────────────
+    # ── Settings Tab (enhanced with full sound customization) ─────────────────
 
     def _build_settings_tab(self) -> QWidget:
+        from sound_manager import SoundManager, SYSTEM_SOUND_LABELS, DEFAULT_SOUNDS
+
         w = QWidget()
         outer = QVBoxLayout(w)
         outer.setContentsMargins(0,0,0,0); outer.setSpacing(0)
@@ -604,8 +605,11 @@ class ManagementPanel(QMainWindow):
         layout = QVBoxLayout(inner)
         layout.setContentsMargins(16,16,16,16); layout.setSpacing(16)
         scroll.setWidget(inner); outer.addWidget(scroll)
-        cfg = self.db.get_config()
 
+        cfg = self.db.get_config()
+        snd = SoundManager(self.db)
+
+        # ── Timing ───────────────────────────────────────────────────────────
         grp_t = QGroupBox("⏱️ Timing"); form = QFormLayout(grp_t)
         self.spin_work  = QSpinBox(); self.spin_work.setRange(5,120);  self.spin_work.setSuffix(" min")
         self.spin_short = QSpinBox(); self.spin_short.setRange(1,30);  self.spin_short.setSuffix(" min")
@@ -624,6 +628,7 @@ class ManagementPanel(QMainWindow):
         form.addRow("Max consecutive slots:", self.spin_max_consec)
         layout.addWidget(grp_t)
 
+        # ── Work Hours ────────────────────────────────────────────────────────
         grp_h = QGroupBox("📅 Work Hours"); form2 = QFormLayout(grp_h)
         self.spin_hours = QDoubleSpinBox(); self.spin_hours.setRange(1,16)
         self.spin_hours.setSuffix(" h"); self.spin_hours.setSingleStep(0.5); self.spin_hours.setDecimals(1)
@@ -631,6 +636,7 @@ class ManagementPanel(QMainWindow):
         form2.addRow("Work hours per day:", self.spin_hours)
         layout.addWidget(grp_h)
 
+        # ── Appearance ────────────────────────────────────────────────────────
         grp_ui = QGroupBox("🎨 Appearance"); form3 = QFormLayout(grp_ui)
         self.spin_opacity = QDoubleSpinBox(); self.spin_opacity.setRange(0.3,1.0); self.spin_opacity.setSingleStep(0.05)
         self.spin_opacity.setValue(cfg.get("widget_opacity",0.92))
@@ -646,37 +652,130 @@ class ManagementPanel(QMainWindow):
         form3.addRow("Window:", self.chk_aot)
         layout.addWidget(grp_ui)
 
-        grp_snd = QGroupBox("🔔 Sounds"); form4 = QFormLayout(grp_snd)
-        self.chk_sound = QCheckBox("Enabled"); self.chk_sound.setChecked(cfg.get("sound_enabled",True))
-        SOPT = ["default","asterisk","exclamation","question","critical"]
-        def _sc(key, dflt):
-            c = QComboBox()
-            for o in SOPT: c.addItem(o, o)
-            i = c.findData(cfg.get(key, dflt))
-            if i >= 0: c.setCurrentIndex(i)
-            return c
-        self.cmb_snd_work  = _sc("sound_work_start",       "asterisk")
-        self.cmb_snd_short = _sc("sound_short_break_start","exclamation")
-        self.cmb_snd_long  = _sc("sound_long_break_start", "question")
-        form4.addRow("Sound on/off:",   self.chk_sound)
-        form4.addRow("▶ Work starts:",  self.cmb_snd_work)
-        form4.addRow("☕ Short break:", self.cmb_snd_short)
-        form4.addRow("🌿 Long break:",  self.cmb_snd_long)
+        # ── Sound Events (enhanced) ───────────────────────────────────────────
+        grp_snd = QGroupBox("🔔 Sound Events")
+        snd_layout = QVBoxLayout(grp_snd)
+        self.chk_sound = QCheckBox("Enable all sounds")
+        self.chk_sound.setChecked(cfg.get("sound_enabled", True))
+        snd_layout.addWidget(self.chk_sound)
+
+        SOUND_EVENTS = [
+            ("session_start",    "▶ Session starts"),
+            ("short_break",      "☕ Short break starts"),
+            ("long_break",       "🌿 Long break starts"),
+            ("confirm_screen",   "⏸ Confirm screen appears"),
+            ("task_start",       "🔥 Next task starts"),
+            ("session_complete", "🎉 All tasks complete"),
+        ]
+
+        BUILTIN_SOUNDS = list(SYSTEM_SOUND_LABELS.items())
+        self._sound_combos = {}
+
+        for event_key, event_label in SOUND_EVENTS:
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            lbl = QLabel(event_label)
+            lbl.setFixedWidth(200)
+            lbl.setStyleSheet("color:#a6adc8;font-size:12px;background:transparent;")
+            row.addWidget(lbl)
+
+            cmb = QComboBox()
+            for val, name in BUILTIN_SOUNDS:
+                cmb.addItem(name, val)
+            cmb.addItem("📂 Custom file...", "__browse__")
+
+            cur = cfg.get(f"sound_{event_key}", DEFAULT_SOUNDS.get(event_key, "mute"))
+            idx2 = cmb.findData(cur)
+            if idx2 >= 0:
+                cmb.setCurrentIndex(idx2)
+            else:
+                cmb.addItem(f"🎵 {cur[-30:]}", cur)
+                cmb.setCurrentIndex(cmb.count() - 1)
+
+            def _on_change(index, c=cmb, ek=event_key):
+                if c.itemData(index) == "__browse__":
+                    path, _ = QFileDialog.getOpenFileName(self, "Select Sound File", "", "Audio (*.wav *.mp3 *.ogg)")
+                    if path:
+                        val2 = f"file:{path}"
+                        c.insertItem(c.count() - 1, f"🎵 {path[-30:]}", val2)
+                        c.setCurrentIndex(c.count() - 2)
+                    else:
+                        c.setCurrentIndex(0)
+
+            cmb.currentIndexChanged.connect(_on_change)
+            self._sound_combos[event_key] = cmb
+            row.addWidget(cmb, 1)
+
+            btn_test = QPushButton("▶ Test")
+            btn_test.setObjectName("btn_secondary")
+            btn_test.setFixedWidth(70)
+            btn_test.clicked.connect(lambda _, c=cmb: snd.test_sound(c.currentData() or "mute"))
+            row.addWidget(btn_test)
+
+            snd_layout.addLayout(row)
+
         layout.addWidget(grp_snd)
 
+        # ── Alarm Settings (confirm screen) ───────────────────────────────────
+        grp_alarm = QGroupBox("🚨 Confirm Screen Alarm")
+        alarm_form = QFormLayout(grp_alarm)
+        self.chk_alarm = QCheckBox("Enable looping alarm")
+        self.chk_alarm.setChecked(cfg.get("alarm_enabled", True))
+        self.spin_wait = QSpinBox()
+        self.spin_wait.setRange(0, 120)
+        self.spin_wait.setSuffix(" sec")
+        self.spin_wait.setValue(cfg.get("wait_before_alarm", 15))
+        self.spin_delay = QSpinBox()
+        self.spin_delay.setRange(1, 30)
+        self.spin_delay.setSuffix(" sec")
+        self.spin_delay.setValue(cfg.get("alarm_loop_delay", 2))
+
+        self.chk_alarm.toggled.connect(self.spin_wait.setEnabled)
+        self.chk_alarm.toggled.connect(self.spin_delay.setEnabled)
+        self.spin_wait.setEnabled(cfg.get("alarm_enabled", True))
+        self.spin_delay.setEnabled(cfg.get("alarm_enabled", True))
+
+        btn_test_alarm = QPushButton("▶ Test Alarm")
+        btn_test_alarm.setObjectName("btn_secondary")
+        btn_test_alarm.clicked.connect(lambda: snd.test_sound(
+            self._sound_combos.get("confirm_screen", QComboBox()).currentData() or "mute"
+        ))
+
+        alarm_form.addRow("Looping alarm:", self.chk_alarm)
+        alarm_form.addRow("Wait before alarm:", self.spin_wait)
+        alarm_form.addRow("Delay between plays:", self.spin_delay)
+        alarm_form.addRow("", btn_test_alarm)
+        layout.addWidget(grp_alarm)
+
+        # ── Learning ──────────────────────────────────────────────────────────
         grp_misc = QGroupBox("🧠 Learning"); form5 = QFormLayout(grp_misc)
-        self.chk_learning = QCheckBox("Learn from my actual work times"); self.chk_learning.setChecked(cfg.get("learning_enabled",True))
+        self.chk_learning = QCheckBox("Learn from my actual work times")
+        self.chk_learning.setChecked(cfg.get("learning_enabled", True))
         form5.addRow("Smart estimation:", self.chk_learning)
         layout.addWidget(grp_misc)
 
-        btn_s = QPushButton("💾 Save Settings"); btn_s.setObjectName("btn_primary")
+        btn_s = QPushButton("💾 Save Settings")
+        btn_s.setObjectName("btn_primary")
         btn_s.clicked.connect(self._save_settings)
-        layout.addWidget(btn_s, alignment=Qt.AlignLeft); layout.addStretch(); return w
+        layout.addWidget(btn_s, alignment=Qt.AlignLeft)
+        layout.addStretch()
+
+        w.setLayout(outer)
+        return w
 
     def _save_settings(self):
+        # Collect sound event values
+        sound_updates = {}
+        for event_key, cmb in getattr(self, "_sound_combos", {}).items():
+            val = cmb.currentData()
+            if val and val != "__browse__":
+                sound_updates[f"sound_{event_key}"] = val
+
         self.db.update_config(
-            work_slot_minutes=self.spin_work.value(), short_break_minutes=self.spin_short.value(),
-            long_break_minutes=self.spin_long.value(), slots_before_long_break=self.spin_after.value(),
+            work_slot_minutes=self.spin_work.value(),
+            short_break_minutes=self.spin_short.value(),
+            long_break_minutes=self.spin_long.value(),
+            slots_before_long_break=self.spin_after.value(),
             max_consecutive_slots=self.spin_max_consec.value(),
             work_hours_per_day=float(self.spin_hours.value()),
             sound_enabled=self.chk_sound.isChecked(),
@@ -684,24 +783,30 @@ class ManagementPanel(QMainWindow):
             ui_scale=self.spin_scale.value(),
             widget_transparent_bg=self.chk_transp.isChecked(),
             widget_always_on_top=self.chk_aot.isChecked(),
-            sound_work_start=self.cmb_snd_work.currentData(),
-            sound_short_break_start=self.cmb_snd_short.currentData(),
-            sound_long_break_start=self.cmb_snd_long.currentData(),
+            alarm_enabled=self.chk_alarm.isChecked(),
+            wait_before_alarm=self.spin_wait.value(),
+            alarm_loop_delay=self.spin_delay.value(),
             learning_enabled=self.chk_learning.isChecked(),
+            **sound_updates,
         )
-        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
-        mb.setWindowTitle("Saved"); mb.setText("Settings saved ✅"); mb.exec_()
-        # Apply visual settings immediately to widget without restart
+
+        # Apply visual settings immediately to widget
         if self.widget_ref:
             try:
                 cfg = self.db.get_config()
                 self.widget_ref.setWindowOpacity(cfg.get("widget_opacity", 0.92))
                 scale = cfg.get("ui_scale", 1.0)
                 self.widget_ref.setFixedWidth(int(300 * scale))
-                self.widget_ref._apply_style()   # re-applies all scaled styles
+                self.widget_ref._apply_style()
                 self.widget_ref.update()
             except Exception:
                 pass
+
+        mb = QMessageBox(self)
+        mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Saved")
+        mb.setText("Settings saved ✅")
+        mb.exec_()
 
     def _apply_style(self):
         self.setStyleSheet("""
