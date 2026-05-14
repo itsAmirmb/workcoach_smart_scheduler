@@ -640,18 +640,35 @@ class SmartScheduler:
         return "\n".join(lines) if lines else "No tasks."
 
     def deadline_feasibility(self) -> list:
-        """For Stats tab backward-compat."""
+        """Returns list of tasks with deadline info, days left, category, and shortage."""
         profile = self.get_profile()
-        tasks   = self.db.get_pending_tasks()
-        scored  = self._score_tasks(tasks, profile)
-        return [
-            {
-                "task_id":      s.task["id"],
-                "task_title":   s.task["title"],
-                "deadline":     s.task.get("deadline", ""),
-                "priority":     s.task.get("priority", 2),
-                "feasible":     s.feasible,
-                "shortage_min": s.deficit_min,
-            }
-            for s in scored
-        ]
+        tasks = self.db.get_pending_tasks()
+        scored = self._score_tasks(tasks, profile)
+        today = datetime.now()
+        result = []
+        
+        for s in scored:
+            dl_str = s.task.get("deadline", "")
+            dl_datetime = None
+            days_until = None
+            if dl_str:
+                # پشتیبانی از چند فرمت تاریخ
+                for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+                    try:
+                        dl_datetime = datetime.strptime(dl_str, fmt)
+                        days_until = (dl_datetime.date() - today.date()).days
+                        break
+                    except:
+                        continue
+            result.append({
+                "task_id":           s.task["id"],
+                "task_title":        s.task["title"],
+                "deadline":          dl_str,
+                "deadline_datetime": dl_datetime,
+                "priority":          s.task.get("priority", 2),
+                "feasible":          s.feasible,
+                "shortage_min":      s.deficit_min,
+                "days_until_deadline": days_until,
+                "category":          s.task.get("category", "General"),
+            })
+        return result

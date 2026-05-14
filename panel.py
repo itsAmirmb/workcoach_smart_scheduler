@@ -4,7 +4,7 @@ panel.py
 WorkCoach Management Panel — version with category groups and enhanced sound settings
 """
 
-from datetime import datetime
+from datetime import datetime, date
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QDialog, QLineEdit, QSpinBox,
@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QFrame, QGroupBox, QScrollArea, QProgressBar,
     QInputDialog, QListWidget, QListWidgetItem,
     QAbstractItemView, QFileDialog,
+    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractScrollArea,
 )
 from PyQt5.QtCore import Qt, QDateTime
 from PyQt5.QtGui import QFont, QColor
@@ -550,22 +551,60 @@ class ManagementPanel(QMainWindow):
     # ── Stats Tab ─────────────────────────────────────────────────────────────
 
     def _build_stats_tab(self) -> QWidget:
-        w = QWidget(); layout = QVBoxLayout(w)
-        layout.setContentsMargins(16,16,16,16); layout.setSpacing(12)
-        btn_row_top = QHBoxLayout()
-        btn_r = QPushButton("🔄 Recalculate"); btn_r.setObjectName("btn_secondary")
-        btn_r.clicked.connect(self._load_stats)
-        btn_analysis = QPushButton("📊 Full Analysis"); btn_analysis.setObjectName("btn_primary")
-        btn_analysis.clicked.connect(self._open_analysis)
-        btn_setup = QPushButton("⚙️ Work Preferences"); btn_setup.setObjectName("btn_secondary")
-        btn_setup.clicked.connect(self._open_setup)
-        btn_row_top.addWidget(btn_r); btn_row_top.addWidget(btn_analysis); btn_row_top.addWidget(btn_setup); btn_row_top.addStretch()
-        layout.addLayout(btn_row_top)
-        self.lbl_workload  = QLabel(); self.lbl_workload.setWordWrap(True);  self.lbl_workload.setObjectName("lbl_stats")
-        self.lbl_deadlines = QLabel(); self.lbl_deadlines.setWordWrap(True); self.lbl_deadlines.setObjectName("lbl_stats")
-        layout.addWidget(self.lbl_workload); layout.addWidget(self.lbl_deadlines)
-        layout.addStretch(); self._load_stats(); return w
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(16,16,16,16)
+        layout.setSpacing(12)
 
+        # نوار دکمه‌ها (بدون تغییر)
+        btn_row_top = QHBoxLayout()
+        btn_r = QPushButton("🔄 Recalculate")
+        btn_r.setObjectName("btn_secondary")
+        btn_r.clicked.connect(self._load_stats)
+        btn_analysis = QPushButton("📊 Full Analysis")
+        btn_analysis.setObjectName("btn_primary")
+        btn_analysis.clicked.connect(self._open_analysis)
+        btn_setup = QPushButton("⚙️ Work Preferences")
+        btn_setup.setObjectName("btn_secondary")
+        btn_setup.clicked.connect(self._open_setup)
+        btn_row_top.addWidget(btn_r)
+        btn_row_top.addWidget(btn_analysis)
+        btn_row_top.addWidget(btn_setup)
+        btn_row_top.addStretch()
+        layout.addLayout(btn_row_top)
+
+        # برچسب بار کاری
+        self.lbl_workload = QLabel()
+        self.lbl_workload.setWordWrap(True)
+        self.lbl_workload.setObjectName("lbl_stats")
+        layout.addWidget(self.lbl_workload)
+
+        # جدول وضعیت ددلاین (6 ستون: Task, Deadline, Days Left, Status, Shortage, Plan Warning)
+        self.deadline_table = QTableWidget()
+        self.deadline_table.setColumnCount(6)
+        self.deadline_table.setHorizontalHeaderLabels([
+            "Task", "Deadline", "Days Left", "Feasible?", "Shortage", "⚠️ Schedule Warning"
+        ])
+        self.deadline_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.deadline_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.deadline_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.deadline_table.setAlternatingRowColors(True)
+        self.deadline_table.setMinimumHeight(200)
+        self.deadline_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.deadline_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.deadline_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
+
+        # تنظیم نحوه پهن شدن ستون‌ها
+        header = self.deadline_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)          # ستون Task (کشسان)
+        for col in range(1, 6):   # ستون‌های 1 تا 5 (Deadline, Days Left, Feasible?, Shortage, Warning)
+            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+
+        layout.addWidget(self.deadline_table)
+
+        layout.addStretch()
+        self._load_stats()
+        return w
     def _open_analysis(self):
         from planner_setup_dialog import RecommendationDialog
         result = self.scheduler.build_full_schedule()
@@ -576,20 +615,125 @@ class ManagementPanel(QMainWindow):
         PlannerSetupDialog(self.db, parent=self).exec_()
 
     def _load_stats(self):
+        
         self.lbl_workload.setText(self.scheduler.get_workload_message())
+
         feasibility = self.scheduler.deadline_feasibility()
         if not feasibility:
-            self.lbl_deadlines.setText("No tasks to review"); return
-        lines = ["━━━ Deadline Status ━━━"]
-        for item in feasibility:
-            icon = "✅" if item["feasible"] else "❌"
-            dl   = item["deadline"][:16].replace("T"," ")
-            line = f"{icon} {item['task_title'][:30]}  ·  {dl}"
-            if not item["feasible"]:
-                h2,m2 = divmod(item["shortage_min"],60)
-                line += f"  ·  shortage: {h2}h {m2}m"
-            lines.append(line)
-        self.lbl_deadlines.setText("\n".join(lines))
+            self.deadline_table.setRowCount(0)
+            return
+
+        # دریافت اطلاعات برنامه روزانه
+        full_result = self.scheduler.build_full_schedule()
+        day_plans = full_result.day_plans
+        scored_tasks = full_result.scored_tasks
+
+        # آخرین روز برنامه ریزی شده برای هر task
+        task_last_day = {}
+        for dp in day_plans:
+            for slot in dp.slots:
+                if slot.get("type") == "work" and slot.get("task_id"):
+                    task_last_day[slot["task_id"]] = dp.date
+
+        today = date.today()
+        max_shortage = max((item.get("shortage_min", 0) for item in feasibility), default=1)
+
+        self.deadline_table.setRowCount(len(feasibility))
+
+        for row, item in enumerate(feasibility):
+            task_id = item["task_id"]
+            task_title = item["task_title"]
+            deadline_str = item["deadline"][:16].replace("T", " ")
+            days = item.get("days_until_deadline")
+            feasible = item["feasible"]
+            shortage_min = item.get("shortage_min", 0)
+            priority = item.get("priority", 2)
+
+            # ستون 0: عنوان + اولویت
+            priority_icon = {1:"🟢", 2:"🔵", 3:"🟠", 4:"🔴"}.get(priority, "⚪")
+            title_item = QTableWidgetItem(f"{priority_icon} {task_title}")
+            title_item.setToolTip(f"Priority: {priority}")
+            self.deadline_table.setItem(row, 0, title_item)
+
+            # ستون 1: ددلاین
+            dl_item = QTableWidgetItem(deadline_str)
+            if days is not None and days < 0:
+                dl_item.setForeground(QColor("#f38ba8"))
+            self.deadline_table.setItem(row, 1, dl_item)
+
+            # ستون 2: روزهای باقی‌مانده
+            if days is None:
+                days_text = "—"
+            elif days < 0:
+                days_text = f"⚠️ {abs(days)} days overdue"
+            elif days == 0:
+                days_text = "⚠️ Today"
+            else:
+                days_text = f"{days} days"
+            days_item = QTableWidgetItem(days_text)
+            if days is not None and days <= 1:
+                days_item.setForeground(QColor("#f38ba8"))
+            elif days is not None and days <= 3:
+                days_item.setForeground(QColor("#fab387"))
+            else:
+                days_item.setForeground(QColor("#a6e3a1"))
+            self.deadline_table.setItem(row, 2, days_item)
+
+            # ستون 3: امکان‌پذیری (Feasible)
+            status_text = "✅ Feasible" if feasible else "❌ Infeasible"
+            status_item = QTableWidgetItem(status_text)
+            status_item.setForeground(QColor("#a6e3a1") if feasible else QColor("#f38ba8"))
+            self.deadline_table.setItem(row, 3, status_item)
+
+            # ستون 4: کمبود زمان (نوار پیشرفت)
+            shortage_pct = int((shortage_min / max_shortage) * 100) if max_shortage > 0 else 0
+            progress_bar = QProgressBar()
+            progress_bar.setRange(0, 100)
+            progress_bar.setValue(shortage_pct if not feasible else 0)
+            progress_bar.setTextVisible(True)
+            progress_bar.setFormat(f"{shortage_min//60}h {shortage_min%60}m" if shortage_min > 0 else "OK")
+            if not feasible:
+                progress_bar.setStyleSheet("QProgressBar::chunk { background:#f38ba8; }")
+            self.deadline_table.setCellWidget(row, 4, progress_bar)
+
+            # ستون 5: هشدار برنامه (نماد + تاریخ پایان برنامه)
+            # ستون 5: هشدار برنامه (نماد + توضیح)
+            try:
+                dl_date = datetime.fromisoformat(item["deadline"]).date()
+                last_day = task_last_day.get(task_id)
+                if days is not None and days < 0:
+                    symbol = "🔴"
+                    warning_text = f"{symbol} OVERDUE (was {dl_date})"
+                elif last_day is None:
+                    symbol = "❌"
+                    warning_text = f"{symbol} Not scheduled"
+                elif not feasible and shortage_min > 0:
+                    # تسک غیرممکن است (کمبود زمان دارد)
+                    h = shortage_min // 60
+                    m = shortage_min % 60
+                    symbol = "⚠️"
+                    if last_day:
+                        warning_text = f"{symbol} Miss deadline by {h}h {m}m (ends {last_day})"
+                    else:
+                        warning_text = f"{symbol} Miss deadline by {h}h {m}m"
+                elif last_day > dl_date:
+                    symbol = "⚠️"
+                    warning_text = f"{symbol} Finishes {last_day} (late by {(last_day - dl_date).days} days)"
+                else:
+                    symbol = "✅"
+                    warning_text = f"{symbol} On track (ends {last_day})"
+            except Exception:
+                warning_text = "—"
+            warning_item = QTableWidgetItem(warning_text)
+            if "OVERDUE" in warning_text or "Miss deadline" in warning_text or "late" in warning_text:
+                warning_item.setForeground(QColor("#f38ba8"))
+            elif "Not scheduled" in warning_text:
+                warning_item.setForeground(QColor("#fab387"))
+            else:
+                warning_item.setForeground(QColor("#a6e3a1"))
+            self.deadline_table.setItem(row, 5, warning_item)
+
+        self.deadline_table.resizeRowsToContents()
 
     # ── Settings Tab (enhanced with full sound customization) ─────────────────
 
@@ -844,6 +988,43 @@ class ManagementPanel(QMainWindow):
             QScrollBar::handle:vertical{background:#45475a;border-radius:4px;min-height:30px;}
             QScrollBar::handle:vertical:hover{background:#585b70;}
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
+        """)
+        self.deadline_table.setStyleSheet("""
+            QTableWidget {
+                background-color: #1e1e2e;
+                alternate-background-color: #252535;
+                color: #cdd6f4;
+                gridline-color: #313244;
+                selection-background-color: #45475a;
+            }
+            QTableWidget::item {
+                color: #cdd6f4;
+                padding: 5px;
+            }
+            QTableWidget::item:selected {
+                background-color: #45475a;
+            }
+            QHeaderView::section {
+                background-color: #313244;
+                color: #89b4fa;
+                padding: 6px;
+                border: none;
+            }
+            /* اصلاح گوشه سمت چپ بالای جدول */
+            QTableCornerButton::section {
+                background-color: #313244;
+                border: none;
+            }
+            QProgressBar {
+                background-color: #313244;
+                border-radius: 3px;
+                text-align: center;
+                color: #cdd6f4;
+            }
+            QProgressBar::chunk {
+                background-color: #89b4fa;
+                border-radius: 3px;
+            }
         """)
 
 
