@@ -579,26 +579,32 @@ class ManagementPanel(QMainWindow):
         self.lbl_workload.setObjectName("lbl_stats")
         layout.addWidget(self.lbl_workload)
 
-        # جدول وضعیت ددلاین (6 ستون: Task, Deadline, Days Left, Status, Shortage, Plan Warning)
+         # جدول با 7 ستون
         self.deadline_table = QTableWidget()
-        self.deadline_table.setColumnCount(6)
+        self.deadline_table.setColumnCount(7)
         self.deadline_table.setHorizontalHeaderLabels([
-            "Task", "Deadline", "Days Left", "Feasible?", "Shortage", "⚠️ Schedule Warning"
+            "Task", "Category", "Deadline", "Days Left", "Feasible?", "Shortage", "⚠️ Schedule Warning"
         ])
-        self.deadline_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.deadline_table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.deadline_table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.deadline_table.setAlternatingRowColors(True)
-        self.deadline_table.setMinimumHeight(200)
-        self.deadline_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.deadline_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.deadline_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
+        # غیرفعال کردن اسکرول افقی (و عمودی در صورت تمایل)
+        self.deadline_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.deadline_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)   # فعال برای ردیف‌های زیاد
 
-        # تنظیم نحوه پهن شدن ستون‌ها
+        # تنظیم نحوه پخش شدن ستون‌ها
         header = self.deadline_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Stretch)          # ستون Task (کشسان)
-        for col in range(1, 6):   # ستون‌های 1 تا 5 (Deadline, Days Left, Feasible?, Shortage, Warning)
-            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)           # Task (کشسان)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)  # Category
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)  # Deadline
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)  # Days Left
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)  # Feasible?
+        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)  # Shortage
+        header.setSectionResizeMode(6, QHeaderView.Stretch)           # Warning (کشسان)
+
+        # تنظیم اندازه جدول به اندازه محتوا (برای جلوگیری از اسکرول اضافی)
+        self.deadline_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
+        # تنظیم نحوه پهن شدن ستون‌ها
+        # header.setSectionResizeMode(0, QHeaderView.Stretch)          # ستون Task (کشسان)
+        # for col in range(1, 7):   # ستون‌های 1 تا 5 (Deadline, Days Left, Feasible?, Shortage, Warning)
+        #     header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
 
         layout.addWidget(self.deadline_table)
 
@@ -649,17 +655,25 @@ class ManagementPanel(QMainWindow):
             shortage_min = item.get("shortage_min", 0)
             priority = item.get("priority", 2)
 
-            # ستون 0: عنوان + اولویت
+            # ستون 1: Task (تنها عنوان تسک، بدون دسته‌بندی)
             priority_icon = {1:"🟢", 2:"🔵", 3:"🟠", 4:"🔴"}.get(priority, "⚪")
-            title_item = QTableWidgetItem(f"{priority_icon} {task_title}")
+            title_text = f"{priority_icon} {task_title}"
+            title_item = QTableWidgetItem(title_text)
             title_item.setToolTip(f"Priority: {priority}")
             self.deadline_table.setItem(row, 0, title_item)
+
+            # ستون 0: Category
+            category = item.get("category", "General")
+            cat_item = QTableWidgetItem(category)
+            cat_item.setToolTip(f"Category: {category}")
+            self.deadline_table.setItem(row, 1, cat_item)
+
 
             # ستون 1: ددلاین
             dl_item = QTableWidgetItem(deadline_str)
             if days is not None and days < 0:
                 dl_item.setForeground(QColor("#f38ba8"))
-            self.deadline_table.setItem(row, 1, dl_item)
+            self.deadline_table.setItem(row, 2, dl_item)
 
             # ستون 2: روزهای باقی‌مانده
             if days is None:
@@ -677,13 +691,13 @@ class ManagementPanel(QMainWindow):
                 days_item.setForeground(QColor("#fab387"))
             else:
                 days_item.setForeground(QColor("#a6e3a1"))
-            self.deadline_table.setItem(row, 2, days_item)
+            self.deadline_table.setItem(row, 3, days_item)
 
             # ستون 3: امکان‌پذیری (Feasible)
             status_text = "✅ Feasible" if feasible else "❌ Infeasible"
             status_item = QTableWidgetItem(status_text)
             status_item.setForeground(QColor("#a6e3a1") if feasible else QColor("#f38ba8"))
-            self.deadline_table.setItem(row, 3, status_item)
+            self.deadline_table.setItem(row, 4, status_item)
 
             # ستون 4: کمبود زمان (نوار پیشرفت)
             shortage_pct = int((shortage_min / max_shortage) * 100) if max_shortage > 0 else 0
@@ -694,7 +708,7 @@ class ManagementPanel(QMainWindow):
             progress_bar.setFormat(f"{shortage_min//60}h {shortage_min%60}m" if shortage_min > 0 else "OK")
             if not feasible:
                 progress_bar.setStyleSheet("QProgressBar::chunk { background:#f38ba8; }")
-            self.deadline_table.setCellWidget(row, 4, progress_bar)
+            self.deadline_table.setCellWidget(row, 5, progress_bar)
 
             # ستون 5: هشدار برنامه (نماد + تاریخ پایان برنامه)
             # ستون 5: هشدار برنامه (نماد + توضیح)
@@ -731,7 +745,7 @@ class ManagementPanel(QMainWindow):
                 warning_item.setForeground(QColor("#fab387"))
             else:
                 warning_item.setForeground(QColor("#a6e3a1"))
-            self.deadline_table.setItem(row, 5, warning_item)
+            self.deadline_table.setItem(row, 6, warning_item)
 
         self.deadline_table.resizeRowsToContents()
 
