@@ -296,14 +296,16 @@ class DesktopWidget(QWidget):
 
     def _play_sound(self):
         """Called when a slot completes — play sound for the next slot type."""
-        nxt = self.engine.next_slot
-        if nxt is None:
+        cur = self.engine.current_slot
+        self._snd.stop_all()
+
+        if cur is None:
             self._snd.play("session_complete")
-        elif nxt["type"] == "short_break":
+        elif cur["type"] == "short_break":
             self._snd.play("short_break")
-        elif nxt["type"] == "long_break":
+        elif cur["type"] == "long_break":
             self._snd.play("long_break")
-        elif nxt["type"] == "work":
+        elif cur["type"] == "work":
             self._snd.play("task_start")
 
 

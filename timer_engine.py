@@ -35,6 +35,7 @@ class TimerEngine:
         self.on_session_end    = None
         self.on_state_change   = None
         self.on_break_ended    = None   # called when break finishes — waiting for user
+        self._skip_break = False 
 
     def start(self):
         if self.state not in ("idle", "finished"):
@@ -68,8 +69,13 @@ class TimerEngine:
             self._set_state("running")
 
     def skip_slot(self):
-        if self.state in ("running", "paused", "waiting"):
-            self._advance_slot()
+        if self.state not in ("running", "paused", "waiting"):
+            return
+        # اگر اسلات فعلی break است، پرچم را بگذار تا پس از advance به waiting نرود
+        cur = self.current_slot
+        if cur and cur["type"] in ("short_break", "long_break"):
+            self._skip_break = True
+        self._advance_slot()
 
     def stop(self):
         self._stop_event.set()
@@ -141,10 +147,15 @@ class TimerEngine:
         if next_s is None:
             self._finish_session()
         elif was_break:
-            # Break finished — pause and wait for user to confirm they are ready
-            self._set_state("waiting")
-            if self.on_break_ended:
-                self.on_break_ended(completed["type"])
+            # اگر این break با skip رد شده، نیازی به waiting نیست
+            if self._skip_break:
+                self._skip_break = False
+                # ادامه می‌دهیم (state بدون تغییر می‌ماند - معمولاً running)
+                # همچنین نیازی به صدا زدن on_break_ended نیست
+            else:
+                self._set_state("waiting")
+                if self.on_break_ended:
+                    self.on_break_ended(completed["type"])
 
     def _finish_session(self):
         self._set_state("finished")
