@@ -54,6 +54,12 @@ class WorkCoachApp:
             self._run_setup()
 
         self._setup_tray()
+    
+    # ── LOG_Menu ───────────────────────────────────────────────
+
+    def _open_logs(self):
+        from session_log_dialog import SessionLogDialog
+        SessionLogDialog(self.db.event_logger, db=self.db, parent=self.widget).exec_()
 
     # ── Boot / Switch workspace ───────────────────────────────────────────────
 
@@ -61,7 +67,7 @@ class WorkCoachApp:
         """Create all core objects for the current workspace."""
         self.db        = self.wm.current_db()
         self.scheduler = SmartScheduler(self.db)
-        self.engine    = TimerEngine(self.db, self.scheduler)
+        self.engine = TimerEngine(self.db, self.scheduler, logger=self.db.event_logger)
 
         if self.widget is None:
             self.widget = DesktopWidget(
@@ -80,6 +86,8 @@ class WorkCoachApp:
             self.engine.on_slot_complete = lambda c, n: self.widget._bridge.slot_completed.emit()
             self.engine.on_session_end   = lambda:       self.widget._bridge.session_ended.emit()
             self.engine.on_state_change  = lambda s:     self.widget._bridge.state_changed.emit(s)
+            self.engine.on_break_ended = lambda bt: self.widget._bridge.break_ended.emit(bt)
+
             self.widget.ws_bar.refresh()
             # Force button state reset — new engine is always "idle"
             self.widget._apply_state("idle")
@@ -113,6 +121,7 @@ class WorkCoachApp:
         menu = QMenu()
         acts = [
             ("📌 Show Widget",       self.widget.show),
+            ("📊 Session Logs",  self._open_logs),
             ("🖥️ Switch Workspace",  self._open_switcher),
             ("📋 Management Panel",  self._open_panel),
             ("⚙️ Work Preferences",  self._run_setup),

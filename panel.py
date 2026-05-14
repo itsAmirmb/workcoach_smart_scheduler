@@ -414,6 +414,12 @@ class ManagementPanel(QMainWindow):
         btn_expand   = tb("⊞ Expand All")
         btn_collapse = tb("⊟ Collapse All")
 
+        #log start
+        btn_logs = QPushButton("📊 Session Logs")
+        btn_logs.setObjectName("btn_secondary")
+        btn_logs.clicked.connect(self._open_logs)
+        #log end
+
         btn_add.clicked.connect(lambda: self._open_add_dialog())
         btn_cat_mgr.clicked.connect(self._open_category_manager)
         btn_refresh.clicked.connect(self._load_tasks)
@@ -421,7 +427,7 @@ class ManagementPanel(QMainWindow):
         btn_expand.clicked.connect(lambda: [g.expand() for g in self._group_widgets])
         btn_collapse.clicked.connect(lambda: [g.collapse() for g in self._group_widgets])
 
-        for b in (btn_add, btn_cat_mgr, btn_refresh, btn_progress, btn_expand, btn_collapse):
+        for b in (btn_add, btn_cat_mgr, btn_refresh, btn_progress, btn_expand, btn_collapse, btn_logs):
             toolbar.addWidget(b)
         toolbar.addStretch()
         outer.addLayout(toolbar)
@@ -511,6 +517,10 @@ class ManagementPanel(QMainWindow):
         dlg = SessionReviewDialog(self.db, worked_task_ids=None, parent=self,
             title="✏️ Edit Task Progress", subtitle="Adjust progress for any task")
         dlg.exec_(); self._load_tasks()
+
+    def _open_logs(self):
+        from session_log_dialog import SessionLogDialog
+        SessionLogDialog(self.db.event_logger, db=self.db, parent=self).exec_()
 
     # ── Category actions ──────────────────────────────────────────────────────
 

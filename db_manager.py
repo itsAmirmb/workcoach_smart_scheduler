@@ -8,6 +8,7 @@ import json
 import uuid
 from datetime import datetime
 from pathlib import Path
+from event_logger import EventLogger
 
 DATA_DIR = Path(__file__).parent / "data"
 
@@ -51,7 +52,9 @@ class DatabaseManager:
         self.tasks_path    = self._dir / "tasks.json"
         self.sessions_path = self._dir / "sessions.json"
         self.config_path   = self._dir / "config.json"
+        self.event_logger = EventLogger(self._dir)
         self._init_files()
+        
 
     def _init_files(self):
         if not self.tasks_path.exists():
