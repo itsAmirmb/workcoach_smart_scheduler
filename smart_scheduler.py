@@ -492,21 +492,21 @@ class SmartScheduler:
                 st   = task_map[tid]
                 base = st.score
 
-                # Switch cost penalty (higher = worse choice)
+                # switch cost به صورت نسبی (درصد از score) نه مقدار ثابت
+                # جلوگیری از اینکه penalty از score اصلی بزرگ‌تر بشه
                 if tid == last_task_id:
-                    switch_penalty = 0.0      # continuing same task = no penalty
-                elif last_task_id and task_map[last_task_id].task.get("category") == st.task.get("category"):
-                    switch_penalty = 0.5      # same category = cheap switch
+                    switch_factor = 0.0        # ادامه همون تسک — بدون جریمه
                 elif tid == prev_task_id:
-                    switch_penalty = 2.0      # ping-pong = expensive
+                    switch_factor = 0.30       # ping-pong — جریمه بیشتر
+                elif last_task_id and task_map[last_task_id].task.get("category") == st.task.get("category"):
+                    switch_factor = 0.05       # کتگوری یکسان — جریمه خیلی کم
                 else:
-                    switch_penalty = 1.0      # normal switch
+                    switch_factor = 0.10       # کتگوری متفاوت — جریمه کم
 
-                # Daily Arc: first 40% of total capacity = favour highest score
                 used_ratio = 1 - (total_cap / max(sum(budgets.values()), 1))
-                arc_bonus  = base * 0.2 if used_ratio < 0.4 else 0.0
+                arc_bonus  = base * 0.15 if used_ratio < 0.4 else 0.0
 
-                return base + arc_bonus - switch_penalty
+                return base * (1 - switch_factor) + arc_bonus
 
             chosen = max(pool, key=pick_score)
 

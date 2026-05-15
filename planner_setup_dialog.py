@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QSpinBox, QDoubleSpinBox, QCheckBox, QSlider, QFrame,
     QScrollArea, QWidget, QFormLayout, QGroupBox, QTabWidget,
-    QProgressBar, QComboBox,QRadioButton
+    QProgressBar, QComboBox, QRadioButton, QButtonGroup
 )
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
@@ -160,6 +160,13 @@ class PlannerSetupDialog(QDialog):
         for rb in (self.radio_score, self.radio_balanced, self.radio_free):
             sel_layout.addWidget(rb)
 
+        
+        self._mode_group = QButtonGroup(self)
+        self._mode_group.addButton(self.radio_score,    0)
+        self._mode_group.addButton(self.radio_balanced, 1)
+        self._mode_group.addButton(self.radio_free,     2)
+        self._mode_group.setExclusive(True)
+
         mode_info = QLabel("Score-Based: urgent + high-priority tasks fill the day.\n"
                         "Balanced: every category gets a slot before any repeats.\n"
                         "Free: scheduler picks greedily, ignoring diversity.")
@@ -229,6 +236,14 @@ class PlannerSetupDialog(QDialog):
         self.spin_long_brk.setValue(p.long_break_min)
         self.spin_long_after.setValue(p.slots_before_long)
         self.spin_max_consec.setValue(p.max_consecutive_slots)
+
+        # Radio buttons — selection mode
+        _mode_map = {
+            "score":    self.radio_score,
+            "balanced": self.radio_balanced,
+            "free":     self.radio_free,
+        }
+        _mode_map.get(p.selection_mode, self.radio_score).setChecked(True)
         # Disconnect signal during populate to avoid setEnabled overriding setValue
         self.chk_limit_tasks.toggled.disconnect()
         self.chk_limit_tasks.setChecked(p.limit_tasks_enabled)
