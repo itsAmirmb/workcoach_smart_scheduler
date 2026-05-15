@@ -3,14 +3,13 @@ report_engine.py
 ────────────────
 Derives structured reports from raw EventLogger events.
 
-All reports are computed on-demand from events — nothing is pre-stored.
-This is the "read model" in Event Sourcing terminology.
+All reports are computed on-demand from events — nothing pre-stored.
 
 Public API:
-    engine = ReportEngine(event_logger)
-    engine.session_report(session_id)   → SessionReport
-    engine.period_report(days=7)        → PeriodReport
-    engine.all_session_summaries()      → list[SessionSummary]
+    engine = ReportEngine(event_logger, db=db)
+    engine.session_report(session_id)    → SessionReport
+    engine.period_report(days=7)         → PeriodReport
+    engine.all_session_summaries()       → list[SessionSummary]
 """
 
 from __future__ import annotations
@@ -23,93 +22,121 @@ from event_logger import EventLogger, E
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Data classes (what the UI receives)
+# Data classes
 # ─────────────────────────────────────────────────────────────────────────────
 
 @dataclass
 class PauseEvent:
-    paused_at:          datetime
-    resumed_at:         Optional[datetime]
-    duration_sec:       int        # 0 if session ended while paused
+    paused_at:      datetime
+    resumed_at:     Optional[datetime]
+    duration_sec:   int
 
 @dataclass
 class BreakWaitEvent:
-    break_type:         str        # "short_break" | "long_break"
+    break_type:         str
     waiting_since:      datetime
     ready_at:           Optional[datetime]
-    wait_duration_sec:  int        # 0 if session ended while waiting
+    wait_duration_sec:  int
 
 @dataclass
 class SlotRecord:
-    slot_index:         int
-    slot_type:          str        # "work" | "short_break" | "long_break"
-    task_id:            Optional[str]
-    task_title:         Optional[str]
+    slot_index:           int
+    slot_type:            str
+    task_id:              Optional[str]
+    task_title:           Optional[str]
     planned_duration_min: int
-    started_at:         datetime
-    ended_at:           Optional[datetime]
-    actual_duration_sec: int
-    outcome:            str        # "completed" | "skipped" | "interrupted"
+    started_at:           datetime
+    ended_at:             Optional[datetime]
+    actual_duration_sec:  int
+    outcome:              str   # "completed" | "skipped" | "interrupted"
+
+@dataclass
+class ProgressEntry:
+    """One PROGRESS_SAVED event — a single task's manual update."""
+    task_id:         str
+    task_title:      str
+    progress_before: int
+    progress_after:  int
+    delta:           int    # progress_after - progress_before
+    marked_done:     bool
+    source:          str    # "manual" (reserved for future "auto")
 
 @dataclass
 class SessionReport:
-    """Detailed report for a single session."""
-    session_id:         str
-    started_at:         Optional[datetime]
-    ended_at:           Optional[datetime]
-    end_reason:         str                  # "completed" | "stopped" | "unknown"
+    session_id:           str
+    started_at:           Optional[datetime]
+    ended_at:             Optional[datetime]
+    end_reason:           str   # "completed" | "stopped" | "unknown"
 
     # Slots
-    slots:              list[SlotRecord]     = field(default_factory=list)
-    work_slots_done:    int                  = 0
-    work_slots_total:   int                  = 0
-    work_seconds_actual: int                 = 0
+    slots:                list[SlotRecord]    = field(default_factory=list)
+    work_slots_done:      int                 = 0
+    work_slots_total:     int                 = 0
+    work_seconds_actual:  int                 = 0
 
     # Pauses
-    pauses:             list[PauseEvent]     = field(default_factory=list)
-    total_pause_sec:    int                  = 0
-    pause_count:        int                  = 0
+    pauses:               list[PauseEvent]    = field(default_factory=list)
+    total_pause_sec:      int                 = 0
+    pause_count:          int                 = 0
 
-    # Break wait
-    break_waits:        list[BreakWaitEvent] = field(default_factory=list)
-    avg_break_wait_sec: float                = 0.0
-    max_break_wait_sec: int                  = 0
+    # Break waits
+    break_waits:          list[BreakWaitEvent] = field(default_factory=list)
+    avg_break_wait_sec:   float                = 0.0
+    max_break_wait_sec:   int                  = 0
 
     # Skips
-    skipped_slots:      int                  = 0
+    skipped_slots:        int                  = 0
 
-    # Derived
-    session_duration_sec: int                = 0   # wall-clock (includes pauses & waits)
-    active_work_sec:      int                = 0   # only running time on work slots
-    efficiency_pct:       float              = 0.0 # active_work / planned_work * 100
+    # ── Manual progress entries ───────────────────────────────────────────────
+    progress_entries:     list[ProgressEntry]  = field(default_factory=list)
+    # How many tasks got a non-zero delta
+    tasks_with_progress:  int                  = 0
+    # Average delta across all entries (positive = moved forward)
+    avg_progress_delta:   float                = 0.0
+    # Total progress points gained this session (sum of positive deltas)
+    total_progress_gained: int                 = 0
+    # Tasks that were fully completed (marked_done=True) via review dialog
+    tasks_completed_manually: int              = 0
+
+    # Derived timing
+    session_duration_sec: int                  = 0
+    active_work_sec:      int                  = 0
+    efficiency_pct:       float                = 0.0
+
 
 @dataclass
 class SessionSummary:
-    """One-line summary for session list view."""
-    session_id:       str
-    started_at:       Optional[datetime]
-    ended_at:         Optional[datetime]
-    duration_min:     int
-    work_slots_done:  int
-    work_slots_total: int
-    pause_count:      int
-    total_pause_sec:  int
-    avg_wait_sec:     float
-    end_reason:       str
-    efficiency_pct:   float
+    """One-line summary for the sessions list view."""
+    session_id:        str
+    started_at:        Optional[datetime]
+    ended_at:          Optional[datetime]
+    duration_min:      int
+    work_slots_done:   int
+    work_slots_total:  int
+    pause_count:       int
+    total_pause_sec:   int
+    avg_wait_sec:      float
+    end_reason:        str
+    efficiency_pct:    float
+    # Progress summary columns
+    tasks_reviewed:    int    = 0   # how many tasks had a progress entry
+    total_progress_gained: int = 0  # sum of positive deltas
+
 
 @dataclass
 class PeriodReport:
-    """Aggregated stats over N days."""
-    days:               int
-    total_sessions:     int
-    total_work_min:     int
-    avg_session_min:    float
+    days:                   int
+    total_sessions:         int
+    total_work_min:         int
+    avg_session_min:        float
     avg_pauses_per_session: float
     avg_pause_duration_sec: float
-    avg_break_wait_sec: float
-    most_productive_day: Optional[str]   # e.g. "Monday"
-    sessions:           list[SessionSummary] = field(default_factory=list)
+    avg_break_wait_sec:     float
+    most_productive_day:    Optional[str]
+    # Progress aggregates across the period
+    avg_progress_per_session: float = 0.0
+    most_improved_task:       Optional[str] = None   # task title with most total delta
+    sessions:               list[SessionSummary] = field(default_factory=list)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -120,7 +147,7 @@ class ReportEngine:
 
     def __init__(self, logger: EventLogger, db=None):
         self._logger = logger
-        self._db     = db   # optional — used to resolve task titles
+        self._db     = db
 
     # ── Public ────────────────────────────────────────────────────────────────
 
@@ -129,40 +156,41 @@ class ReportEngine:
         return self._build_session_report(session_id, events)
 
     def all_session_summaries(self, limit: int = 100) -> list[SessionSummary]:
-        sid_list = self._logger.session_ids_recent(limit)
         summaries = []
-        for sid in sid_list:
+        for sid in self._logger.session_ids_recent(limit):
             events = self._logger.read_session(sid)
             rpt    = self._build_session_report(sid, events)
             summaries.append(self._to_summary(rpt))
         return summaries
 
     def period_report(self, days: int = 7) -> PeriodReport:
-        cutoff    = datetime.now() - timedelta(days=days)
-        events    = self._logger.read_range(cutoff, datetime.now())
-        sid_set   = dict.fromkeys(e["session_id"] for e in events)   # ordered unique
+        cutoff   = datetime.now() - timedelta(days=days)
+        events   = self._logger.read_range(cutoff, datetime.now())
+        sid_set  = dict.fromkeys(e["session_id"] for e in events)
 
         summaries: list[SessionSummary] = []
         for sid in sid_set:
-            ses_events = [e for e in events if e["session_id"] == sid]
-            rpt        = self._build_session_report(sid, ses_events)
+            ses_ev = [e for e in events if e["session_id"] == sid]
+            rpt    = self._build_session_report(sid, ses_ev)
             summaries.append(self._to_summary(rpt))
 
         if not summaries:
-            return PeriodReport(days=days, total_sessions=0, total_work_min=0,
-                                avg_session_min=0, avg_pauses_per_session=0,
-                                avg_pause_duration_sec=0, avg_break_wait_sec=0,
-                                most_productive_day=None, sessions=[])
+            return PeriodReport(
+                days=days, total_sessions=0, total_work_min=0,
+                avg_session_min=0, avg_pauses_per_session=0,
+                avg_pause_duration_sec=0, avg_break_wait_sec=0,
+                most_productive_day=None,
+            )
 
-        total_work_min = sum(s.duration_min for s in summaries)
-        avg_session    = total_work_min / len(summaries)
-        avg_pauses     = sum(s.pause_count for s in summaries) / len(summaries)
-        all_pause_secs = [p for s in summaries for p in [s.total_pause_sec] if s.pause_count]
-        avg_pause_dur  = sum(all_pause_secs) / max(len(all_pause_secs), 1)
-        all_waits      = [s.avg_wait_sec for s in summaries if s.avg_wait_sec > 0]
-        avg_wait       = sum(all_waits) / max(len(all_waits), 1)
+        total_work_min  = sum(s.duration_min for s in summaries)
+        avg_session     = total_work_min / len(summaries)
+        avg_pauses      = sum(s.pause_count for s in summaries) / len(summaries)
+        pause_secs      = [s.total_pause_sec for s in summaries if s.pause_count]
+        avg_pause_dur   = sum(pause_secs) / max(len(pause_secs), 1)
+        waits           = [s.avg_wait_sec for s in summaries if s.avg_wait_sec > 0]
+        avg_wait        = sum(waits) / max(len(waits), 1)
 
-        # most productive day of week
+        # Most productive day of week
         day_work: dict[str, int] = {}
         for s in summaries:
             if s.started_at:
@@ -170,40 +198,54 @@ class ReportEngine:
                 day_work[day] = day_work.get(day, 0) + s.duration_min
         best_day = max(day_work, key=day_work.get) if day_work else None
 
+        # Progress aggregates across period
+        total_progress   = sum(s.total_progress_gained for s in summaries)
+        avg_progress_ses = total_progress / max(len(summaries), 1)
+
+        # Most improved task (by total delta across all sessions in period)
+        task_deltas: dict[str, int] = {}
+        for sid in sid_set:
+            ses_ev = [e for e in events if e["session_id"] == sid]
+            for ev in ses_ev:
+                if ev["type"] == E.PROGRESS_SAVED:
+                    d = ev.get("data", {})
+                    title = d.get("task_title", d.get("task_id", ""))
+                    task_deltas[title] = task_deltas.get(title, 0) + d.get("delta", 0)
+        most_improved = max(task_deltas, key=task_deltas.get) if task_deltas else None
+
         return PeriodReport(
             days=days, total_sessions=len(summaries),
             total_work_min=total_work_min, avg_session_min=avg_session,
             avg_pauses_per_session=avg_pauses, avg_pause_duration_sec=avg_pause_dur,
             avg_break_wait_sec=avg_wait, most_productive_day=best_day,
+            avg_progress_per_session=avg_progress_ses,
+            most_improved_task=most_improved,
             sessions=summaries,
         )
 
-    # ── Internal builders ─────────────────────────────────────────────────────
+    # ── Internal builder ──────────────────────────────────────────────────────
 
     def _build_session_report(self, session_id: str, events: list[dict]) -> SessionReport:
-        rpt = SessionReport(session_id=session_id, started_at=None, ended_at=None,
-                            end_reason="unknown")
+        rpt = SessionReport(session_id=session_id, started_at=None,
+                            ended_at=None, end_reason="unknown")
 
-        # ── Pass 1: extract timestamps and basic facts ────────────────────────
         pause_start: Optional[datetime] = None
         wait_start:  Optional[datetime] = None
         wait_break_type: str            = ""
-
-        slot_start_map: dict[int, datetime] = {}   # slot_index → start time
-        active_slots:   dict[int, SlotRecord] = {}
+        active_slots: dict[int, SlotRecord] = {}
 
         for ev in events:
-            ts   = self._parse_ts(ev["ts"])
+            ts    = self._parse_ts(ev["ts"])
             etype = ev["type"]
             data  = ev.get("data", {})
 
             if etype == E.SESSION_START:
-                rpt.started_at         = ts
-                rpt.work_slots_total   = data.get("total_work_slots", 0)
+                rpt.started_at       = ts
+                rpt.work_slots_total = data.get("total_work_slots", 0)
 
-            elif etype == E.SESSION_END:
+            elif etype in (E.SESSION_END,):
                 rpt.ended_at   = ts
-                rpt.end_reason = data.get("reason", "unknown")
+                rpt.end_reason = data.get("reason", "completed")
 
             elif etype == E.STOP:
                 rpt.ended_at   = ts
@@ -211,14 +253,11 @@ class ReportEngine:
 
             elif etype == E.SLOT_START:
                 idx = data.get("slot_index", -1)
-                slot_start_map[idx] = ts
-                task_id    = data.get("task_id")
-                task_title = self._resolve_title(task_id)
                 rec = SlotRecord(
                     slot_index           = idx,
                     slot_type            = data.get("slot_type", "work"),
-                    task_id              = task_id,
-                    task_title           = task_title,
+                    task_id              = data.get("task_id"),
+                    task_title           = self._resolve_title(data.get("task_id")),
                     planned_duration_min = data.get("duration_min", 0),
                     started_at           = ts,
                     ended_at             = None,
@@ -234,7 +273,7 @@ class ReportEngine:
                 if rec:
                     rec.ended_at            = ts
                     rec.actual_duration_sec = data.get("actual_seconds", 0)
-                    rec.outcome             = "completed" if etype == E.SLOT_COMPLETE else "skipped"
+                    rec.outcome = "completed" if etype == E.SLOT_COMPLETE else "skipped"
                     if rec.slot_type == "work" and etype == E.SLOT_COMPLETE:
                         rpt.work_slots_done += 1
 
@@ -242,10 +281,8 @@ class ReportEngine:
                 pause_start = ts
 
             elif etype == E.RESUME:
-                dur = data.get("pause_duration_sec", 0)
                 if pause_start:
-                    actual_dur = int((ts - pause_start).total_seconds())
-                    dur        = actual_dur if actual_dur > 0 else dur
+                    dur = int((ts - pause_start).total_seconds())
                     rpt.pauses.append(PauseEvent(
                         paused_at=pause_start, resumed_at=ts, duration_sec=dur))
                     rpt.total_pause_sec += dur
@@ -256,16 +293,27 @@ class ReportEngine:
                 wait_break_type = data.get("break_type", "short_break")
 
             elif etype == E.USER_READY:
-                dur = data.get("wait_duration_sec", 0)
                 if wait_start:
-                    actual_dur = int((ts - wait_start).total_seconds())
-                    dur        = actual_dur if actual_dur > 0 else dur
+                    dur = int((ts - wait_start).total_seconds())
                     rpt.break_waits.append(BreakWaitEvent(
                         break_type=wait_break_type, waiting_since=wait_start,
                         ready_at=ts, wait_duration_sec=dur))
                     wait_start = None
 
-        # ── Handle session that ended while paused/waiting ────────────────────
+            # ── PROGRESS_SAVED ────────────────────────────────────────────────
+            elif etype == E.PROGRESS_SAVED:
+                entry = ProgressEntry(
+                    task_id         = data.get("task_id", ""),
+                    task_title      = data.get("task_title", data.get("task_id", "")),
+                    progress_before = data.get("progress_before", 0),
+                    progress_after  = data.get("progress_after",  0),
+                    delta           = data.get("delta", 0),
+                    marked_done     = data.get("marked_done", False),
+                    source          = data.get("source", "manual"),
+                )
+                rpt.progress_entries.append(entry)
+
+        # ── Handle session ended while paused / waiting ────────────────────────
         if pause_start and rpt.ended_at:
             dur = int((rpt.ended_at - pause_start).total_seconds())
             rpt.pauses.append(PauseEvent(paused_at=pause_start, resumed_at=None, duration_sec=dur))
@@ -277,7 +325,7 @@ class ReportEngine:
                 break_type=wait_break_type, waiting_since=wait_start,
                 ready_at=None, wait_duration_sec=dur))
 
-        # ── Derived metrics ───────────────────────────────────────────────────
+        # ── Derived metrics ────────────────────────────────────────────────────
         rpt.pause_count   = len(rpt.pauses)
         rpt.skipped_slots = sum(1 for s in rpt.slots if s.outcome == "skipped")
 
@@ -296,9 +344,18 @@ class ReportEngine:
             s.planned_duration_min * 60 for s in rpt.slots if s.slot_type == "work"
         )
         rpt.efficiency_pct = (
-            (rpt.active_work_sec / planned_work_sec * 100) if planned_work_sec > 0 else 0.0
+            rpt.active_work_sec / planned_work_sec * 100 if planned_work_sec > 0 else 0.0
         )
         rpt.work_seconds_actual = rpt.active_work_sec
+
+        # ── Progress entry aggregates ──────────────────────────────────────────
+        if rpt.progress_entries:
+            rpt.tasks_with_progress      = len(rpt.progress_entries)
+            rpt.tasks_completed_manually = sum(1 for e in rpt.progress_entries if e.marked_done)
+            rpt.total_progress_gained    = sum(
+                e.delta for e in rpt.progress_entries if e.delta > 0)
+            rpt.avg_progress_delta       = sum(
+                e.delta for e in rpt.progress_entries) / len(rpt.progress_entries)
 
         return rpt
 
@@ -307,17 +364,19 @@ class ReportEngine:
     @staticmethod
     def _to_summary(rpt: SessionReport) -> SessionSummary:
         return SessionSummary(
-            session_id       = rpt.session_id,
-            started_at       = rpt.started_at,
-            ended_at         = rpt.ended_at,
-            duration_min     = rpt.session_duration_sec // 60,
-            work_slots_done  = rpt.work_slots_done,
-            work_slots_total = rpt.work_slots_total,
-            pause_count      = rpt.pause_count,
-            total_pause_sec  = rpt.total_pause_sec,
-            avg_wait_sec     = rpt.avg_break_wait_sec,
-            end_reason       = rpt.end_reason,
-            efficiency_pct   = rpt.efficiency_pct,
+            session_id            = rpt.session_id,
+            started_at            = rpt.started_at,
+            ended_at              = rpt.ended_at,
+            duration_min          = rpt.session_duration_sec // 60,
+            work_slots_done       = rpt.work_slots_done,
+            work_slots_total      = rpt.work_slots_total,
+            pause_count           = rpt.pause_count,
+            total_pause_sec       = rpt.total_pause_sec,
+            avg_wait_sec          = rpt.avg_break_wait_sec,
+            end_reason            = rpt.end_reason,
+            efficiency_pct        = rpt.efficiency_pct,
+            tasks_reviewed        = rpt.tasks_with_progress,
+            total_progress_gained = rpt.total_progress_gained,
         )
 
     @staticmethod

@@ -1,7 +1,13 @@
 """
 session_review.py
 ─────────────────
-Session review dialog — progress tracking with edit support
+Session review dialog — progress tracking with edit support.
+
+Changes vs original:
+  1. __init__ accepts logger= and session_id= (both optional, backward-compatible)
+  2. _add_task_row records progress_before each task opens
+  3. _save logs PROGRESS_SAVED for every task via logger.log_progress_saved()
+  4. Bug fix: mark_done() now preserves actual_minutes instead of resetting to 0
 """
 
 from PyQt5.QtWidgets import (
@@ -29,18 +35,17 @@ DARK_STYLE = """
     QSlider::handle:horizontal {
         background:#89b4fa; width:18px; height:18px; margin:-6px 0; border-radius:9px;
     }
-    QSlider::sub-page:horizontal     { background:#89b4fa; border-radius:3px; }
+    QSlider::sub-page:horizontal          { background:#89b4fa; border-radius:3px; }
     QSlider:disabled::handle:horizontal   { background:#45475a; }
     QSlider:disabled::sub-page:horizontal { background:#313244; }
     QPushButton#btn_primary {
-        background:#89b4fa; color:#1e1e2e;
-        border:none; border-radius:8px; padding:10px 24px;
-        font-size:13px; font-weight:bold;
+        background:#89b4fa; color:#1e1e2e; border:none;
+        border-radius:8px; padding:10px 24px; font-size:13px; font-weight:bold;
     }
     QPushButton#btn_primary:hover { background:#b4d0fa; }
     QPushButton#btn_secondary {
-        background:#45475a; color:#cdd6f4;
-        border:none; border-radius:8px; padding:10px 24px; font-size:13px;
+        background:#45475a; color:#cdd6f4; border:none;
+        border-radius:8px; padding:10px 24px; font-size:13px;
     }
     QPushButton#btn_secondary:hover { background:#585b70; }
     QPushButton#btn_edit {
@@ -54,12 +59,19 @@ DARK_STYLE = """
 class SessionReviewDialog(QDialog):
 
     def __init__(self, db: DatabaseManager, worked_task_ids=None, parent=None,
-                 title: str = "🎯 Session Complete!", subtitle: str = "How much progress did you make?"):
+                 title: str    = "🎯 Session Complete!",
+                 subtitle: str = "How much progress did you make?",
+                 logger=None,           # EventLogger — optional, fully backward-compatible
+                 session_id: str = ""):
         super().__init__(parent)
-        self.db    = db
-        self.title_text    = title
+        self.db          = db
+        self.title_text  = title
         self.subtitle_text = subtitle
+        self.logger      = logger
+        self.session_id  = session_id
+
         self.progress_sliders: dict = {}
+        self._progress_before: dict = {}   # task_id → progress at dialog open time
         self._saved = False
 
         if worked_task_ids is None:
@@ -69,6 +81,8 @@ class SessionReviewDialog(QDialog):
 
         self._build_ui()
         self.setStyleSheet(DARK_STYLE)
+
+    # ── UI ────────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
         self.setWindowTitle("Session Review")
@@ -147,8 +161,8 @@ class SessionReviewDialog(QDialog):
         fl.setSpacing(8)
 
         header = QHBoxLayout()
-        pri    = task.get("priority", 2)
-        color  = PRIORITY_COLORS.get(pri, "#89b4fa")
+        pri   = task.get("priority", 2)
+        color = PRIORITY_COLORS.get(pri, "#89b4fa")
 
         name_lbl = QLabel(f"📌 {task['title']}")
         name_lbl.setFont(QFont("Segoe UI", 11, QFont.Bold))
@@ -167,6 +181,10 @@ class SessionReviewDialog(QDialog):
         fl.addWidget(info)
 
         current_progress = task.get("progress_percent", 0)
+
+        # ── Snapshot BEFORE user edits — this is the "before" for the log ──────
+        self._progress_before[task["id"]] = current_progress
+
         slider = QSlider(Qt.Horizontal)
         slider.setRange(0, 100)
         slider.setValue(current_progress)
@@ -196,22 +214,55 @@ class SessionReviewDialog(QDialog):
         layout.addWidget(frame)
         self.progress_sliders[task["id"]] = slider
 
+    # ── Save ──────────────────────────────────────────────────────────────────
+
     def _save(self):
         saved = done = 0
+
         for task_id, slider in self.progress_sliders.items():
-            progress = slider.value()
-            if progress >= 100:
-                self.db.mark_done(task_id)
+            progress_after  = slider.value()
+            progress_before = self._progress_before.get(task_id, 0)
+            marked_done     = progress_after >= 100
+
+            # ── Persist to DB ──────────────────────────────────────────────────
+            if marked_done:
+                # Bug fix: read actual_minutes BEFORE mark_done resets it to 0
+                task = self.db.get_task_by_id(task_id)
+                prev_actual = task.get("actual_minutes", 0) if task else 0
+                self.db.mark_done(task_id, actual_minutes=prev_actual)
                 done += 1
             else:
-                self.db.update_task(task_id, progress_percent=progress,
-                                    status="in_progress" if progress > 0 else "todo")
+                self.db.update_task(
+                    task_id,
+                    progress_percent=progress_after,
+                    status="in_progress" if progress_after > 0 else "todo",
+                )
+
+            # ── Log the manual progress entry ──────────────────────────────────
+            # Only log if logger is wired up AND something actually changed.
+            # Logging a zero-delta entry ("user opened dialog but didn't touch it")
+            # would pollute the data, so we skip those.
+            if self.logger and self.session_id:
+                if progress_after != progress_before or marked_done:
+                    task = self.db.get_task_by_id(task_id)
+                    title = task["title"] if task else task_id
+                    self.logger.log_progress_saved(
+                        session_id      = self.session_id,
+                        task_id         = task_id,
+                        task_title      = title,
+                        progress_before = progress_before,
+                        progress_after  = progress_after,
+                        marked_done     = marked_done,
+                    )
+
             saved += 1
+
         self._saved = True
         msg = f"✅ {saved} tasks saved"
         if done:
             msg += f"  ·  {done} completed 🎉"
         self.lbl_status.setText(msg)
+
         for slider in self.progress_sliders.values():
             slider.setEnabled(False)
         self.btn_save.setVisible(False)

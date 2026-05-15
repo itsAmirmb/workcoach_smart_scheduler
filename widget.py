@@ -275,8 +275,15 @@ class DesktopWidget(QWidget):
 
     def _show_review(self):
         from session_review import SessionReviewDialog
-        dlg = SessionReviewDialog(self.db, self.engine.get_worked_tasks(), parent=self)
-        dlg.exec_(); self._refresh_ui()
+        dlg = SessionReviewDialog(
+            db              = self.db,
+            worked_task_ids = self.engine.get_worked_tasks(),
+            parent          = self,
+            logger          = self.db.event_logger,
+            session_id      = self.engine.session_id or "",
+        )
+        dlg.exec_()
+        self._refresh_ui()
 
     def _apply_state(self, state: str):
         is_idle    = state in ("idle","finished")

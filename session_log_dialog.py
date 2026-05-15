@@ -157,7 +157,8 @@ class SessionLogDialog(QDialog):
         vl = QVBoxLayout(w); vl.setContentsMargins(0, 8, 0, 0); vl.setSpacing(8)
 
         cols = ["Date", "Start", "End", "Duration",
-                "Work Slots", "Pauses", "Total Pause", "Avg Wait", "Efficiency", "Result"]
+                "Work Slots", "Pauses", "Total Pause", "Avg Wait",
+                "Efficiency", "Progress ✏️", "Result"]
         self.tbl = QTableWidget(0, len(cols))
         self.tbl.setHorizontalHeaderLabels(cols)
         self.tbl.setSelectionBehavior(QTableWidget.SelectRows)
@@ -206,7 +207,17 @@ class SessionLogDialog(QDialog):
             eff_color = COLORS["green"] if s.efficiency_pct >= 80 else (
                 COLORS["yellow"] if s.efficiency_pct >= 50 else COLORS["red"])
             self.tbl.setItem(row, 8, cell(f"{s.efficiency_pct:.0f}%", eff_color))
-            self.tbl.setItem(row, 9, cell(
+
+            # Progress column — shows "N tasks · +X%" or "—"
+            if s.tasks_reviewed > 0:
+                prog_text  = f"{s.tasks_reviewed} tasks  +{s.total_progress_gained}%"
+                prog_color = COLORS["green"]
+            else:
+                prog_text  = "—"
+                prog_color = COLORS["gray"]
+            self.tbl.setItem(row, 9, cell(prog_text, prog_color))
+
+            self.tbl.setItem(row, 10, cell(
                 "✅ Done" if s.end_reason == "completed" else "⏹ Stopped",
                 end_color))
 
@@ -373,6 +384,73 @@ class SessionLogDialog(QDialog):
                 row.addStretch()
                 vl.addLayout(row)
 
+        # ── Manual Progress Entries ───────────────────────────────────────────
+        if rpt.progress_entries:
+            vl.addWidget(_sep())
+
+            # Section header with summary stats
+            gained  = rpt.total_progress_gained
+            n_tasks = rpt.tasks_with_progress
+            n_done  = rpt.tasks_completed_manually
+            avg_d   = rpt.avg_progress_delta
+            header_parts = [f"{n_tasks} task{'s' if n_tasks != 1 else ''}"]
+            if gained > 0:
+                header_parts.append(f"+{gained}% total")
+            if avg_d != 0:
+                header_parts.append(f"avg {avg_d:+.0f}%/task")
+            if n_done:
+                header_parts.append(f"{n_done} completed ✅")
+            vl.addWidget(_color_label(
+                "✏️ Manual Progress  (" + "  ·  ".join(header_parts) + ")",
+                COLORS["green"], 13, True))
+
+            for entry in rpt.progress_entries:
+                row = QHBoxLayout()
+                row.setSpacing(12)
+
+                # Task name — fixed width so columns align
+                lbl_name = _color_label(f"📌 {entry.task_title}", COLORS["gray"], 11)
+                lbl_name.setFixedWidth(200)
+                lbl_name.setWordWrap(False)
+                row.addWidget(lbl_name)
+
+                # before → after
+                row.addWidget(_color_label(
+                    f"{entry.progress_before}%", COLORS["gray"], 11))
+                row.addWidget(_color_label("→", COLORS["gray"], 11))
+                row.addWidget(_color_label(
+                    f"{entry.progress_after}%", COLORS["blue"], 11, True))
+
+                # delta badge
+                if entry.delta > 0:
+                    delta_color = COLORS["green"]
+                    delta_text  = f"(+{entry.delta}%)"
+                elif entry.delta < 0:
+                    delta_color = COLORS["red"]
+                    delta_text  = f"({entry.delta}%)"
+                else:
+                    delta_color = COLORS["gray"]
+                    delta_text  = "(±0%)"
+                row.addWidget(_color_label(delta_text, delta_color, 11, True))
+
+                # done badge
+                if entry.marked_done:
+                    row.addWidget(_color_label("  ✅ DONE", COLORS["green"], 11, True))
+
+                # source badge — useful when "auto" source is added later
+                if entry.source != "manual":
+                    row.addWidget(_color_label(
+                        f"[{entry.source}]", COLORS["gray"], 10))
+
+                row.addStretch()
+                vl.addLayout(row)
+        elif rpt.work_slots_done > 0:
+            # Session had work but user skipped the review dialog
+            vl.addWidget(_sep())
+            vl.addWidget(_color_label(
+                "✏️ Manual Progress  —  review dialog was skipped",
+                COLORS["gray"], 12))
+
         vl.addStretch()
         scroll.setWidget(container)
         return scroll
@@ -418,13 +496,14 @@ class SessionLogDialog(QDialog):
         # Summary cards
         cards = QHBoxLayout(); cards.setSpacing(10)
         summary = [
-            ("📅 Sessions",          str(p.total_sessions),                      COLORS["blue"]),
-            ("💼 Total Work",         f"{p.total_work_min}m",                     COLORS["green"]),
-            ("⏱ Avg Session",         f"{p.avg_session_min:.0f}m",               COLORS["purple"]),
-            ("⏸ Avg Pauses/Session",  f"{p.avg_pauses_per_session:.1f}",         COLORS["orange"]),
-            ("⏳ Avg Pause Length",   _fmt_sec(int(p.avg_pause_duration_sec)),    COLORS["orange"]),
-            ("☕ Avg Break Wait",     _fmt_sec(int(p.avg_break_wait_sec)),        COLORS["purple"]),
-            ("🏆 Best Day",           p.most_productive_day or "—",               COLORS["yellow"]),
+            ("📅 Sessions",           str(p.total_sessions),                       COLORS["blue"]),
+            ("💼 Total Work",          f"{p.total_work_min}m",                      COLORS["green"]),
+            ("⏱ Avg Session",          f"{p.avg_session_min:.0f}m",                COLORS["purple"]),
+            ("⏸ Avg Pauses/Session",   f"{p.avg_pauses_per_session:.1f}",          COLORS["orange"]),
+            ("⏳ Avg Pause Length",    _fmt_sec(int(p.avg_pause_duration_sec)),     COLORS["orange"]),
+            ("☕ Avg Break Wait",      _fmt_sec(int(p.avg_break_wait_sec)),         COLORS["purple"]),
+            ("✏️ Avg Progress/Session", f"+{p.avg_progress_per_session:.0f}%",      COLORS["green"]),
+            ("🏆 Best Day",            p.most_productive_day or "—",                COLORS["yellow"]),
         ]
         for label, value, color in summary:
             card = QFrame(); card.setObjectName("card")
@@ -445,6 +524,15 @@ class SessionLogDialog(QDialog):
             lbl.setAlignment(Qt.AlignCenter)
             self._period_vl.addWidget(lbl)
         else:
+            # Most improved task callout
+            if p.most_improved_task:
+                callout = QFrame(); callout.setObjectName("card")
+                cl = QHBoxLayout(callout); cl.setContentsMargins(14, 10, 14, 10)
+                cl.addWidget(_color_label("🥇 Most improved task:", COLORS["gray"], 11))
+                cl.addWidget(_color_label(p.most_improved_task, COLORS["green"], 12, True))
+                cl.addStretch()
+                self._period_vl.addWidget(callout)
+
             self._period_vl.addWidget(_sep())
             self._period_vl.addWidget(
                 _color_label(f"Sessions in last {days} days:", COLORS["gray"], 11))
@@ -456,6 +544,10 @@ class SessionLogDialog(QDialog):
                                            COLORS["blue"], 11))
                 row.addWidget(_color_label(f"{s.pause_count} pause(s)", COLORS["orange"], 11))
                 row.addWidget(_color_label(f"{s.efficiency_pct:.0f}% eff", COLORS["yellow"], 11))
+                if s.tasks_reviewed > 0:
+                    row.addWidget(_color_label(
+                        f"✏️ {s.tasks_reviewed} tasks +{s.total_progress_gained}%",
+                        COLORS["green"], 11))
                 ec = COLORS["green"] if s.end_reason == "completed" else COLORS["red"]
                 row.addWidget(_color_label(s.end_reason, ec, 11))
                 row.addStretch()
