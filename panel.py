@@ -520,7 +520,9 @@ class ManagementPanel(QMainWindow):
 
     def _open_logs(self):
         from session_log_dialog import SessionLogDialog
-        SessionLogDialog(self.db.event_logger, db=self.db, parent=self).exec_()
+        dlg = SessionLogDialog(self.db.event_logger, db=self.db, parent=self)
+        dlg.setWindowModality(Qt.NonModal)
+        dlg.show()
 
     # ── Category actions ──────────────────────────────────────────────────────
 

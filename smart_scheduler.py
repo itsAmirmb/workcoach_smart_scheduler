@@ -41,21 +41,27 @@ class UserProfile:
     work_hours_per_day:   float = 8.0
     work_start_hour:      int   = 9
     work_days:            List[int] = field(default_factory=lambda: [0,1,2,3,4])
-    variety_level:        int   = 2      # 1=focus(1 task/day) … 5=high(5 tasks/day)
     short_break_min:      int   = 5
     long_break_min:       int   = 20
     work_slot_min:        int   = 25
     slots_before_long:    int   = 4
     max_consecutive_slots: int  = 2      # max slots same task before forced switch
-    category_diversity:   bool  = False  # enforce tasks from different categories
-    max_categories_per_day: int = 2      # how many distinct categories per day
     sound_enabled:        bool  = True
     widget_opacity:       float = 0.92
     learning_enabled:     bool  = True
 
+    selection_mode:         str   = "score"   # "free" | "score" | "balanced"
+    limit_tasks_enabled:    bool  = True
+    max_tasks_per_day_cfg:  int   = 3
+    limit_cats_enabled:     bool  = False
+    max_categories_per_day: int   = 2
+
     @property
     def max_tasks_per_day(self) -> int:
-        return self.variety_level                  # 1–5
+        return self.max_tasks_per_day_cfg if self.limit_tasks_enabled else 99
+
+
+    
 
     @property
     def capacity_minutes_per_day(self) -> int:
@@ -110,17 +116,20 @@ class SmartScheduler:
             work_hours_per_day  = cfg.get("work_hours_per_day",  8.0),
             work_start_hour     = cfg.get("work_start_hour",     9),
             work_days           = cfg.get("work_days",           [0,1,2,3,4]),
-            variety_level       = cfg.get("variety_level",       2),
             short_break_min     = cfg.get("short_break_minutes", 5),
             long_break_min      = cfg.get("long_break_minutes",  20),
             work_slot_min       = cfg.get("work_slot_minutes",   25),
             slots_before_long   = cfg.get("slots_before_long_break", 4),
             max_consecutive_slots  = cfg.get("max_consecutive_slots",    2),
-            category_diversity     = cfg.get("category_diversity",     False),
-            max_categories_per_day = cfg.get("max_categories_per_day",  2),
             sound_enabled          = cfg.get("sound_enabled",           True),
             widget_opacity      = cfg.get("widget_opacity",      0.92),
             learning_enabled    = cfg.get("learning_enabled",    True),
+
+            selection_mode          = cfg.get("selection_mode",         "score"),
+            limit_tasks_enabled     = cfg.get("limit_tasks_enabled",    True),
+            max_tasks_per_day_cfg   = cfg.get("max_tasks_per_day_cfg",  3),
+            limit_cats_enabled      = cfg.get("limit_cats_enabled",     False),
+            max_categories_per_day  = cfg.get("max_categories_per_day", 2),
         )
 
     def save_profile(self, profile: UserProfile):
@@ -128,17 +137,20 @@ class SmartScheduler:
             work_hours_per_day      = profile.work_hours_per_day,
             work_start_hour         = profile.work_start_hour,
             work_days               = profile.work_days,
-            variety_level           = profile.variety_level,
             short_break_minutes     = profile.short_break_min,
             long_break_minutes      = profile.long_break_min,
             work_slot_minutes       = profile.work_slot_min,
             slots_before_long_break  = profile.slots_before_long,
             max_consecutive_slots    = profile.max_consecutive_slots,
-            category_diversity       = profile.category_diversity,
-            max_categories_per_day   = profile.max_categories_per_day,
             sound_enabled           = profile.sound_enabled,
             widget_opacity          = profile.widget_opacity,
             learning_enabled        = profile.learning_enabled,
+
+            selection_mode          = profile.selection_mode,
+            limit_tasks_enabled     = profile.limit_tasks_enabled,
+            max_tasks_per_day_cfg   = profile.max_tasks_per_day_cfg,
+            limit_cats_enabled      = profile.limit_cats_enabled,
+            max_categories_per_day  = profile.max_categories_per_day,
         )
 
     def build_full_schedule(self) -> ScheduleResult:
@@ -291,15 +303,7 @@ class SmartScheduler:
                 f"📅 At your current pace, all work takes ~{days_needed} working days"
             )
 
-        # Variety recommendation
-        if profile.variety_level == 1:
-            recommendations.append(
-                "🎯 Deep Focus mode: you'll work on 1 task per day — great for complex work"
-            )
-        elif profile.variety_level >= 4:
-            recommendations.append(
-                "🔀 High Variety mode: up to 5 different tasks/day — good for momentum"
-            )
+    
 
         # Specific action suggestions
         if infeasible:
@@ -334,64 +338,54 @@ class SmartScheduler:
         3. Insert breaks (short/long) after each work slot
         """
         cap_remaining  = profile.capacity_minutes_per_day
-        work_slot      = profile.work_slot_min
-        short_break    = profile.short_break_min
-        long_break     = profile.long_break_min
-        long_after     = profile.slots_before_long
-        max_tasks      = profile.max_tasks_per_day
-        max_consec     = profile.max_consecutive_slots   # new field
+        import math
 
-        # Select today's candidate tasks
-        # Category diversity filter
-        cat_diversity = profile.category_diversity
-        max_cats      = profile.max_categories_per_day
+        work_slot   = profile.work_slot_min
+        short_break = profile.short_break_min
+        long_break  = profile.long_break_min
+        long_after  = profile.slots_before_long
+        max_consec  = profile.max_consecutive_slots
 
-        if cat_diversity:
-            import math
-            # When diversity is ON, effective task count = max(variety, max_cats)
-            # so every required category gets at least one representative
-            effective_tasks = max(max_tasks, max_cats)
-            per_cat_limit   = max(1, math.ceil(effective_tasks / max(max_cats, 1)))
-
-            # Group tasks by category (preserve score order within each group)
-            cat_groups: dict = {}
-            for st in scored:
+        # ── Step 1: انتخاب candidate ها بر اساس mode ──────────────────────────────
+        def _group_by_cat(tasks):
+            groups = {}
+            for st in tasks:
                 cat = st.task.get("category", "General")
-                cat_groups.setdefault(cat, []).append(st)
+                groups.setdefault(cat, []).append(st)
+            return groups
 
-            # Round-robin selection: pick per_cat_limit tasks from each category
-            # Priority: categories with highest-scored first task go first
-            sorted_cats = sorted(
-                cat_groups.keys(),
-                key=lambda c: cat_groups[c][0].score,
-                reverse=True
-            )
-            # Only take up to max_cats categories
-            active_cats = sorted_cats[:max_cats]
+        if profile.selection_mode == "balanced":
+            # Round-robin بین کتگوری‌ها — هر کتگوری سهم مساوی می‌گیره
+            groups = _group_by_cat(scored)
+            sorted_cats = sorted(groups, key=lambda c: groups[c][0].score, reverse=True)
+            candidates, round_n = [], 0
+            while True:
+                added = False
+                for cat in sorted_cats:
+                    if round_n < len(groups[cat]):
+                        candidates.append(groups[cat][round_n])
+                        added = True
+                round_n += 1
+                if not added:
+                    break
 
-            candidates: List[ScoredTask] = []
-            # Fill round-robin: 1 from each cat, then 2nd from each, etc.
-            for round_n in range(per_cat_limit):
-                for cat in active_cats:
-                    tasks_in_cat = cat_groups.get(cat, [])
-                    if round_n < len(tasks_in_cat):
-                        st = tasks_in_cat[round_n]
-                        if st not in candidates:
-                            candidates.append(st)
+        elif profile.selection_mode == "score":
+            # بهترین score ها اول — بدون توجه به کتگوری
+            candidates = list(scored)
 
-            # Trim to effective_tasks if we have too many
-            candidates = candidates[:effective_tasks]
+        else:  # "free"
+            candidates = list(scored)
 
-            # If still short, fill from remaining scored tasks
-            if len(candidates) < max_tasks:
-                for st in scored:
-                    if len(candidates) >= max_tasks:
-                        break
-                    if st not in candidates:
-                        candidates.append(st)
-        else:
-            candidates = scored[:max_tasks]
+        # ── Step 2: اعمال limit های مستقل ────────────────────────────────────────
+        if profile.limit_cats_enabled:
+            groups     = _group_by_cat(candidates)
+            sorted_cats = sorted(groups, key=lambda c: groups[c][0].score, reverse=True)
+            allowed_cats = set(sorted_cats[:profile.max_categories_per_day])
+            candidates = [st for st in candidates if st.task.get("category","General") in allowed_cats]
 
+        if profile.limit_tasks_enabled:
+            candidates = candidates[:profile.max_tasks_per_day_cfg]
+            
         if not candidates:
             return []
 

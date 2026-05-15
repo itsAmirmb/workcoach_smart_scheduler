@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QSpinBox, QDoubleSpinBox, QCheckBox, QSlider, QFrame,
     QScrollArea, QWidget, QFormLayout, QGroupBox, QTabWidget,
-    QProgressBar, QComboBox,
+    QProgressBar, QComboBox,QRadioButton
 )
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
@@ -61,15 +61,6 @@ DARK = """
                    padding:7px 18px; border-radius:4px; margin-right:2px; }
     QTabBar::tab:selected { background:#45475a; color:#cdd6f4; }
 """
-
-VARIETY_DESCRIPTIONS = {
-    1: "🎯 Deep Focus — 1 task per day. Best for complex, creative work.",
-    2: "⚖️  Balanced — 2 tasks per day. Mixes focus with variety.",
-    3: "🔀 Moderate — 3 tasks per day. Good momentum builder.",
-    4: "⚡ Active — 4 tasks per day. Keeps things fresh.",
-    5: "🌊 High Variety — 5 tasks per day. Great for short, diverse work.",
-}
-
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Planner Setup Dialog
@@ -153,48 +144,55 @@ class PlannerSetupDialog(QDialog):
         f2.addRow("Max consecutive slots (same task):", self.spin_max_consec)
         form_layout.addWidget(grp_pomo)
 
-        # ── Category Diversity ────────────────────────────────────────────────
-        grp_cat = QGroupBox("📦 Category Diversity")
-        f_cat   = QFormLayout(grp_cat)
+        # ── Task Selection Strategy ───────────────────────────────────────────────
+        grp_sel = QGroupBox("🎯 Daily Task Selection")
+        sel_layout = QVBoxLayout(grp_sel)
 
-        self.chk_cat_div = QCheckBox("Enforce category diversity per day")
-        self.chk_cat_div.setToolTip(
-            "When ON: tasks are selected from at most N different categories per day.\n"
-            "Useful if you want variety across projects, not just tasks."
-        )
+        # --- Mode ---
+        mode_lbl = QLabel("Selection Mode:")
+        mode_lbl.setObjectName("info")
+        sel_layout.addWidget(mode_lbl)
 
-        self.spin_max_cats = QSpinBox()
-        self.spin_max_cats.setRange(1, 10)
-        self.spin_max_cats.setToolTip(
-            "Max number of different categories allowed per day session.\n"
-            "e.g. 2 = only pick tasks from 2 categories today."
-        )
+        self.radio_score    = QRadioButton("⭐ Score-Based  —  best-scored tasks first (recommended)")
+        self.radio_balanced = QRadioButton("⚖️  Balanced  —  round-robin across categories")
+        self.radio_free     = QRadioButton("🌊 Free  —  no filtering, all pending tasks")
 
-        self.chk_cat_div.toggled.connect(self.spin_max_cats.setEnabled)
+        for rb in (self.radio_score, self.radio_balanced, self.radio_free):
+            sel_layout.addWidget(rb)
 
-        f_cat.addRow("Enable category limit:", self.chk_cat_div)
-        f_cat.addRow("Max categories per day:", self.spin_max_cats)
-        form_layout.addWidget(grp_cat)
+        mode_info = QLabel("Score-Based: urgent + high-priority tasks fill the day.\n"
+                        "Balanced: every category gets a slot before any repeats.\n"
+                        "Free: scheduler picks greedily, ignoring diversity.")
+        mode_info.setObjectName("info"); mode_info.setWordWrap(True)
+        sel_layout.addWidget(mode_info)
 
-        # ── Daily Variety ────────────────────────────────────────────────────
-        grp_var = QGroupBox("🎲 Daily Task Variety")
-        v_layout = QVBoxLayout(grp_var)
+        sel_layout.addSpacing(8)
 
-        self.lbl_variety_desc = QLabel("")
-        self.lbl_variety_desc.setObjectName("info")
-        self.lbl_variety_desc.setWordWrap(True)
-        v_layout.addWidget(self.lbl_variety_desc)
+        # --- Task limit ---
+        task_limit_row = QHBoxLayout()
+        self.chk_limit_tasks = QCheckBox("Limit tasks per day")
+        self.spin_max_tasks  = QSpinBox()
+        self.spin_max_tasks.setRange(1, 20); self.spin_max_tasks.setSuffix(" tasks")
+        self.spin_max_tasks.setToolTip("Max number of distinct tasks scheduled in a single day.")
+        self.chk_limit_tasks.toggled.connect(self.spin_max_tasks.setEnabled)
+        task_limit_row.addWidget(self.chk_limit_tasks)
+        task_limit_row.addWidget(self.spin_max_tasks)
+        task_limit_row.addStretch()
+        sel_layout.addLayout(task_limit_row)
 
-        slider_row = QHBoxLayout()
-        slider_row.addWidget(QLabel("1 task"))
-        self.slider_variety = QSlider(Qt.Horizontal)
-        self.slider_variety.setRange(1, 5); self.slider_variety.setTickPosition(QSlider.TicksBelow)
-        self.slider_variety.setTickInterval(1)
-        self.slider_variety.valueChanged.connect(self._update_variety_label)
-        slider_row.addWidget(self.slider_variety)
-        slider_row.addWidget(QLabel("5 tasks"))
-        v_layout.addLayout(slider_row)
-        form_layout.addWidget(grp_var)
+        # --- Category limit ---
+        cat_limit_row = QHBoxLayout()
+        self.chk_limit_cats = QCheckBox("Limit categories per day")
+        self.spin_max_cats  = QSpinBox()
+        self.spin_max_cats.setRange(1, 10); self.spin_max_cats.setSuffix(" categories")
+        self.spin_max_cats.setToolTip("After selecting tasks, drop any category beyond this limit.")
+        self.chk_limit_cats.toggled.connect(self.spin_max_cats.setEnabled)
+        cat_limit_row.addWidget(self.chk_limit_cats)
+        cat_limit_row.addWidget(self.spin_max_cats)
+        cat_limit_row.addStretch()
+        sel_layout.addLayout(cat_limit_row)
+
+        form_layout.addWidget(grp_sel)
 
         # ── Other ────────────────────────────────────────────────────────────
         grp_other = QGroupBox("🔧 Other")
@@ -232,20 +230,21 @@ class PlannerSetupDialog(QDialog):
         self.spin_long_after.setValue(p.slots_before_long)
         self.spin_max_consec.setValue(p.max_consecutive_slots)
         # Disconnect signal during populate to avoid setEnabled overriding setValue
-        self.chk_cat_div.toggled.disconnect()
-        self.chk_cat_div.setChecked(p.category_diversity)
-        self.spin_max_cats.setValue(p.max_categories_per_day)
-        self.spin_max_cats.setEnabled(p.category_diversity)
+        self.chk_limit_tasks.toggled.disconnect()
+        self.chk_limit_tasks.setChecked(p.limit_tasks_enabled)
+        self.spin_max_tasks.setValue(p.max_tasks_per_day_cfg)
+        self.spin_max_tasks.setEnabled(p.limit_tasks_enabled)
+        self.chk_limit_tasks.toggled.connect(self.spin_max_tasks.setEnabled)
         # Reconnect
-        self.chk_cat_div.toggled.connect(self.spin_max_cats.setEnabled)
-        self.slider_variety.setValue(p.variety_level)
+        self.chk_limit_cats.toggled.disconnect()
+        self.chk_limit_cats.setChecked(p.limit_cats_enabled)
+        self.spin_max_cats.setValue(p.max_categories_per_day)
+        self.spin_max_cats.setEnabled(p.limit_cats_enabled)
+        self.chk_limit_cats.toggled.connect(self.spin_max_cats.setEnabled)
         self.chk_sound.setChecked(p.sound_enabled)
         self.spin_opacity.setValue(p.widget_opacity)
         self.chk_learning.setChecked(p.learning_enabled)
-        self._update_variety_label(p.variety_level)
 
-    def _update_variety_label(self, val: int):
-        self.lbl_variety_desc.setText(VARIETY_DESCRIPTIONS.get(val, ""))
 
     def _save(self):
         work_days = [d for d, chk in self.day_checks.items() if chk.isChecked()]
@@ -256,17 +255,21 @@ class PlannerSetupDialog(QDialog):
             work_hours_per_day = self.spin_hours.value(),
             work_start_hour    = self.spin_start.value(),
             work_days          = work_days,
-            variety_level      = self.slider_variety.value(),
             short_break_min    = self.spin_short_brk.value(),
             long_break_min     = self.spin_long_brk.value(),
             work_slot_min      = self.spin_work_slot.value(),
             slots_before_long  = self.spin_long_after.value(),
             max_consecutive_slots  = self.spin_max_consec.value(),
-            category_diversity     = self.chk_cat_div.isChecked(),
-            max_categories_per_day = self.spin_max_cats.value(),
             sound_enabled      = self.chk_sound.isChecked(),
             widget_opacity     = self.spin_opacity.value(),
             learning_enabled   = self.chk_learning.isChecked(),
+            selection_mode         = ("balanced" if self.radio_balanced.isChecked()
+                          else "free" if self.radio_free.isChecked()
+                          else "score"),
+            limit_tasks_enabled    = self.chk_limit_tasks.isChecked(),
+            max_tasks_per_day_cfg  = self.spin_max_tasks.value(),
+            limit_cats_enabled     = self.chk_limit_cats.isChecked(),
+            max_categories_per_day = self.spin_max_cats.value(),
         )
         self.scheduler.save_profile(profile)
         self.accept()
