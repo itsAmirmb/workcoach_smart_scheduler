@@ -4,9 +4,9 @@ event_logger.py
 Append-only event log for WorkCoach sessions.
 
 Event Types:
-  SESSION_START    SESSION_END    SLOT_START    SLOT_COMPLETE
-  SLOT_SKIP        PAUSE          RESUME        BREAK_WAITING
-  USER_READY       STOP           PROGRESS_SAVED
+  SESSION_START    SESSION_END    SLOT_START     SLOT_COMPLETE
+  SLOT_SKIP        PAUSE          RESUME         BREAK_WAITING
+  USER_READY       STOP           PROGRESS_SAVED PAUSE_REASON
 """
 
 from __future__ import annotations
@@ -29,7 +29,30 @@ class E:
     USER_READY     = "USER_READY"
     STOP           = "STOP"
     PROGRESS_SAVED = "PROGRESS_SAVED"
+    PAUSE_REASON   = "PAUSE_REASON"   # ← جدید: بعد از RESUME اگه pause طولانی بود
 
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Pause reason categories
+# ─────────────────────────────────────────────────────────────────────────────
+
+PAUSE_REASONS = [
+    ("distraction",  "😵 Distracted"),
+    ("fatigue",      "😴 Tired"),
+    ("emergency",    "🚨 Emergency"),
+    ("meeting",      "📅 Meeting / call"),
+    ("environment",  "🔊 Environment"),
+    ("health",       "💊 Health break"),
+    ("meal",         "🍽️ Meal / snack"),
+    ("other",        "💬 Other…"),
+]
+
+PAUSE_REASON_LABELS = {k: v for k, v in PAUSE_REASONS}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EventLogger
+# ─────────────────────────────────────────────────────────────────────────────
 
 class EventLogger:
     """Thread-safe append-only JSONL event logger."""
@@ -43,7 +66,7 @@ class EventLogger:
     # ── Core ──────────────────────────────────────────────────────────────────
 
     def log(self, session_id: str, event_type: str, data: dict | None = None) -> dict:
-        """Append one event. Never raises — failures only print to console."""
+        """Append one event. Never raises."""
         event = {
             "ts":         datetime.now().isoformat(timespec="milliseconds"),
             "session_id": session_id,
@@ -59,22 +82,30 @@ class EventLogger:
             print(f"[EventLogger] write failed: {exc}")
         return event
 
-    # ── Typed wrapper ─────────────────────────────────────────────────────────
+    # ── Typed wrappers ────────────────────────────────────────────────────────
+
+    def log_pause_reason(self, session_id: str, category: str, notes: str,
+                         pause_duration_sec: int, pause_started_at: str,
+                         slot_type: str) -> dict:
+        """
+        Log why the user paused — emitted AFTER resume, linked to the pause.
+
+        pause_started_at: ISO timestamp of when the PAUSE event happened.
+                          Used to join PAUSE_REASON with its parent PAUSE in reports.
+        pause_duration_sec: actual pause length (already computed by engine on resume).
+        """
+        return self.log(session_id, E.PAUSE_REASON, {
+            "category":          category,
+            "label":             PAUSE_REASON_LABELS.get(category, category),
+            "notes":             notes.strip(),
+            "pause_duration_sec": pause_duration_sec,
+            "pause_started_at":  pause_started_at,   # ← join key
+            "slot_type":         slot_type,
+        })
 
     def log_progress_saved(self, session_id: str, task_id: str, task_title: str,
                            progress_before: int, progress_after: int,
                            marked_done: bool) -> dict:
-        """
-        Log a manual progress update from SessionReviewDialog.
-
-        Fields stored:
-          task_id / task_title   — which task
-          progress_before        — value BEFORE user touched the slider
-          progress_after         — value AFTER user saved
-          delta                  — progress_after - progress_before  (for quick aggregation)
-          marked_done            — True if progress_after >= 100
-          source                 — always "manual" (vs future "auto" tracking)
-        """
         return self.log(session_id, E.PROGRESS_SAVED, {
             "task_id":         task_id,
             "task_title":      task_title,

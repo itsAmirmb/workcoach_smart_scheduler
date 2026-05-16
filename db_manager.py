@@ -41,6 +41,8 @@ DEFAULT_CONFIG = {
     "alarm_enabled":          True,
     "wait_before_alarm":      15,   # seconds silence before alarm
     "alarm_loop_delay":        2,   # seconds between repetitions
+    # Pause reason
+    "pause_reason_threshold_min": 5,
 }
 
 
@@ -52,8 +54,8 @@ class DatabaseManager:
         self.tasks_path    = self._dir / "tasks.json"
         self.sessions_path = self._dir / "sessions.json"
         self.config_path   = self._dir / "config.json"
-        self.event_logger = EventLogger(self._dir)
         self._init_files()
+        self.event_logger = EventLogger(self._dir)
         
 
     def _init_files(self):

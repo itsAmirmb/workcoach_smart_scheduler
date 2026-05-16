@@ -142,6 +142,16 @@ class PlannerSetupDialog(QDialog):
         f2.addRow("Long break:", self.spin_long_brk)
         f2.addRow("Slots before long break:", self.spin_long_after)
         f2.addRow("Max consecutive slots (same task):", self.spin_max_consec)
+
+        self.spin_pause_threshold = QSpinBox()
+        self.spin_pause_threshold.setRange(0, 60)
+        self.spin_pause_threshold.setSuffix(" min")
+        self.spin_pause_threshold.setSpecialValueText("Always ask")   # وقتی 0 بود
+        self.spin_pause_threshold.setToolTip(
+            "If a pause lasts longer than this, ask for a reason after resuming.\n"
+            "Set to 0 to always ask, regardless of pause length."
+        )
+        f2.addRow("Ask pause reason after:", self.spin_pause_threshold)
         form_layout.addWidget(grp_pomo)
 
         # ── Task Selection Strategy ───────────────────────────────────────────────
@@ -259,6 +269,9 @@ class PlannerSetupDialog(QDialog):
         self.chk_sound.setChecked(p.sound_enabled)
         self.spin_opacity.setValue(p.widget_opacity)
         self.chk_learning.setChecked(p.learning_enabled)
+        self.spin_pause_threshold.setValue(
+            self.db.get_config().get("pause_reason_threshold_min", 5)
+        )
 
 
     def _save(self):
@@ -287,6 +300,9 @@ class PlannerSetupDialog(QDialog):
             max_categories_per_day = self.spin_max_cats.value(),
         )
         self.scheduler.save_profile(profile)
+        self.db.update_config(
+            pause_reason_threshold_min=self.spin_pause_threshold.value()
+        )
         self.accept()
 
 

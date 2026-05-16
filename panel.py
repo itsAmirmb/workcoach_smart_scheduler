@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (
     QAbstractItemView, QFileDialog,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractScrollArea,
 )
-from PyQt5.QtCore import Qt, QDateTime
+from PyQt5.QtCore import Qt, QDateTime, QTimer
 from PyQt5.QtGui import QFont, QColor
 from db_manager import DatabaseManager
 from smart_scheduler import SmartScheduler
@@ -621,7 +621,7 @@ class ManagementPanel(QMainWindow):
         layout.addWidget(self.deadline_table)
 
         layout.addStretch()
-        self._load_stats()
+        QTimer.singleShot(0, self._load_stats)
         return w
     def _open_analysis(self):
         from planner_setup_dialog import RecommendationDialog
