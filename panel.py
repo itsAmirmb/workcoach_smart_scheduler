@@ -563,70 +563,84 @@ class ManagementPanel(QMainWindow):
     # ── Stats Tab ─────────────────────────────────────────────────────────────
 
     def _build_stats_tab(self) -> QWidget:
-        w = QWidget()
+        w      = QWidget()
         layout = QVBoxLayout(w)
-        layout.setContentsMargins(16,16,16,16)
+        layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
 
-        # نوار دکمه‌ها (بدون تغییر)
+        # ── Toolbar ───────────────────────────────────────────────────────────
         btn_row_top = QHBoxLayout()
         btn_r = QPushButton("🔄 Recalculate")
         btn_r.setObjectName("btn_secondary")
         btn_r.clicked.connect(self._load_stats)
-        btn_analysis = QPushButton("📊 Full Analysis")
-        btn_analysis.setObjectName("btn_primary")
-        btn_analysis.clicked.connect(self._open_analysis)
         btn_setup = QPushButton("⚙️ Work Preferences")
         btn_setup.setObjectName("btn_secondary")
         btn_setup.clicked.connect(self._open_setup)
         btn_row_top.addWidget(btn_r)
-        btn_row_top.addWidget(btn_analysis)
         btn_row_top.addWidget(btn_setup)
         btn_row_top.addStretch()
         layout.addLayout(btn_row_top)
 
-        # برچسب بار کاری
+        # ── Workload label ────────────────────────────────────────────────────
         self.lbl_workload = QLabel()
         self.lbl_workload.setWordWrap(True)
         self.lbl_workload.setObjectName("lbl_stats")
         layout.addWidget(self.lbl_workload)
 
-         # جدول با 7 ستون
+        # ── Deadline table ────────────────────────────────────────────────────
         self.deadline_table = QTableWidget()
         self.deadline_table.setColumnCount(7)
         self.deadline_table.setHorizontalHeaderLabels([
-            "Task", "Category", "Deadline", "Days Left", "Feasible?", "Shortage", "⚠️ Schedule Warning"
+            "Task", "Category", "Deadline", "Days Left",
+            "Feasible?", "Shortage", "⚠️ Schedule Warning"
         ])
-        # غیرفعال کردن اسکرول افقی (و عمودی در صورت تمایل)
         self.deadline_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.deadline_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)   # فعال برای ردیف‌های زیاد
-
-        # تنظیم نحوه پخش شدن ستون‌ها
+        self.deadline_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         header = self.deadline_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)           # Task (کشسان)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)  # Category
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)  # Deadline
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)  # Days Left
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)  # Feasible?
-        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)  # Shortage
-        header.setSectionResizeMode(6, QHeaderView.Stretch)           # Warning (کشسان)
-
-        # تنظیم اندازه جدول به اندازه محتوا (برای جلوگیری از اسکرول اضافی)
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.Stretch)
         self.deadline_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
-        # تنظیم نحوه پهن شدن ستون‌ها
-        # header.setSectionResizeMode(0, QHeaderView.Stretch)          # ستون Task (کشسان)
-        # for col in range(1, 7):   # ستون‌های 1 تا 5 (Deadline, Days Left, Feasible?, Shortage, Warning)
-        #     header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
-
         layout.addWidget(self.deadline_table)
 
-        layout.addStretch()
-        QTimer.singleShot(0, self._load_stats)
+        # ── Analysis sub-tabs (جایگزین دکمه Full Analysis) ───────────────────
+        self._analysis_result = None   # lazy: None تا اولین بار لود بشه
+
+        self._analysis_tabs = QTabWidget()
+
+
+
+        # Day Plan tab
+        self._dayplan_scroll = QScrollArea()
+        self._dayplan_scroll.setWidgetResizable(True)
+        self._dayplan_scroll.setFrameShape(QFrame.NoFrame)
+        self._dayplan_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
+        self._analysis_tabs.addTab(self._dayplan_scroll, "📅 Day Plan")
+
+        # Ranking tab
+        self._ranking_scroll = QScrollArea()
+        self._ranking_scroll.setWidgetResizable(True)
+        self._ranking_scroll.setFrameShape(QFrame.NoFrame)
+        self._ranking_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
+        self._analysis_tabs.addTab(self._ranking_scroll, "🏆 Ranking")
+
+        layout.addWidget(self._analysis_tabs)
+
+        self._load_stats()
         return w
-    def _open_analysis(self):
-        from planner_setup_dialog import RecommendationDialog
-        result = self.scheduler.build_full_schedule()
-        RecommendationDialog(result, parent=self).exec_()
+    
+    @staticmethod
+    def _make_placeholder(text: str) -> QWidget:
+        w = QWidget(); w.setStyleSheet("background:transparent;")
+        vl = QVBoxLayout(w)
+        lbl = QLabel(text); lbl.setObjectName("sub"); lbl.setAlignment(Qt.AlignCenter)
+        vl.addStretch(); vl.addWidget(lbl); vl.addStretch()
+        return w
+    
 
     def _open_setup(self):
         from planner_setup_dialog import PlannerSetupDialog
@@ -760,6 +774,9 @@ class ManagementPanel(QMainWindow):
             self.deadline_table.setItem(row, 6, warning_item)
 
         self.deadline_table.resizeRowsToContents()
+        self._analysis_result = self.scheduler.build_full_schedule()
+        self._populate_dayplan()
+        self._populate_ranking()
 
     # ── Settings Tab (enhanced with full sound customization) ─────────────────
 
@@ -932,6 +949,121 @@ class ManagementPanel(QMainWindow):
 
         w.setLayout(outer)
         return w
+    
+    #...................................................
+
+    
+
+    def _populate_dayplan(self):
+        container = QWidget(); container.setStyleSheet("background:transparent;")
+        cl = QVBoxLayout(container); cl.setSpacing(10)
+
+        if not self._analysis_result.day_plans:
+            lbl = QLabel("No work days to plan."); lbl.setObjectName("sub")
+            cl.addWidget(lbl)
+        else:
+            max_min = max((dp.work_min for dp in self._analysis_result.day_plans), default=1)
+            for dp in self._analysis_result.day_plans:
+                card = QFrame(); card.setObjectName("day_card")
+                cl2  = QVBoxLayout(card)
+                cl2.setContentsMargins(14, 10, 14, 10); cl2.setSpacing(6)
+
+                is_today = dp.date == date.today()
+                lbl_date = QLabel(
+                    f"📅 {dp.date.strftime('%A, %b %d')}" + (" — TODAY" if is_today else ""))
+                lbl_date.setStyleSheet(
+                    "font-size:13px;font-weight:bold;color:#89b4fa;background:transparent;")
+                cl2.addWidget(lbl_date)
+
+                pb = QProgressBar()
+                pb.setRange(0, max(max_min, 1)); pb.setValue(dp.work_min)
+                pb.setTextVisible(False); pb.setFixedHeight(6)
+                cl2.addWidget(pb)
+
+                h, m = divmod(dp.work_min, 60)
+                lbl_s = QLabel(f"⏱ {h}h {m}m work  ·  📌 {len(dp.task_ids)} task(s)")
+                lbl_s.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
+                cl2.addWidget(lbl_s)
+
+                names = []
+                for s in dp.slots:
+                    if s["type"] == "work" and s.get("task_title") \
+                            and s["task_title"] not in names:
+                        names.append(s["task_title"])
+                if names:
+                    lbl_t = QLabel("  →  " + "  |  ".join(t[:24] for t in names))
+                    lbl_t.setStyleSheet(
+                        "font-size:11px;color:#7f849c;background:transparent;")
+                    cl2.addWidget(lbl_t)
+
+                cl.addWidget(card)
+
+        cl.addStretch()
+        self._dayplan_scroll.setWidget(container)
+
+    def _populate_ranking(self):
+        COLORS     = {1: "#a6e3a1", 2: "#89b4fa", 3: "#fab387", 4: "#f38ba8"}
+        PRI_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
+
+        container = QWidget(); container.setStyleSheet("background:transparent;")
+        cl = QVBoxLayout(container); cl.setSpacing(6)
+
+        max_score = max((s.score for s in self._analysis_result.scored_tasks), default=1)
+
+        for rank, st in enumerate(self._analysis_result.scored_tasks, 1):
+            card      = QFrame(); card.setObjectName("day_card")
+            pri_color = COLORS.get(st.task.get("priority", 2), "#89b4fa")
+            card.setStyleSheet(
+                f"QFrame#day_card{{background:#252535;border-radius:10px;"
+                f"border-left:3px solid {pri_color};}}")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(14, 8, 14, 8); row.setSpacing(12)
+
+            lbl_rank = QLabel(f"#{rank}")
+            lbl_rank.setStyleSheet(
+                f"font-size:15px;font-weight:bold;color:{pri_color};background:transparent;")
+            lbl_rank.setFixedWidth(32)
+            row.addWidget(lbl_rank)
+
+            info = QVBoxLayout(); info.setSpacing(2)
+            title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + st.task["title"]
+            lbl_title = QLabel(title_txt)
+            lbl_title.setStyleSheet(
+                "font-size:13px;font-weight:bold;color:#cdd6f4;background:transparent;")
+            info.addWidget(lbl_title)
+
+            h, m   = divmod(st.remaining_min, 60)
+            dl_str = st.task.get("deadline", "")[:16].replace("T", " ")
+            meta   = f"⏱ {h}h {m}m left  ·  Priority: {PRI_LABELS.get(st.task.get('priority',2),'')}"
+            if dl_str:
+                meta += f"  ·  Deadline: {dl_str}"
+            if not st.feasible:
+                dh, dm2 = divmod(st.deficit_min, 60)
+                meta += f"  ·  ❌ short {dh}h {dm2}m"
+            lbl_meta = QLabel(meta)
+            lbl_meta.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;")
+            info.addWidget(lbl_meta)
+            row.addLayout(info); row.addStretch()
+
+            sc = QVBoxLayout(); sc.setSpacing(2)
+            pb = QProgressBar()
+            pb.setRange(0, max(int(max_score * 10), 1))
+            pb.setValue(int(st.score * 10))
+            pb.setTextVisible(False); pb.setFixedSize(60, 6)
+            pb.setStyleSheet(
+                f"QProgressBar{{background:#313244;border-radius:3px;}}"
+                f"QProgressBar::chunk{{background:{pri_color};border-radius:3px;}}")
+            lbl_sc = QLabel(f"{st.score:.1f}")
+            lbl_sc.setStyleSheet(f"font-size:10px;color:{pri_color};background:transparent;")
+            lbl_sc.setAlignment(Qt.AlignCenter)
+            sc.addWidget(pb); sc.addWidget(lbl_sc)
+            row.addLayout(sc)
+            cl.addWidget(card)
+
+        cl.addStretch()
+        self._ranking_scroll.setWidget(container)
+
+    #...................................................
 
     def _save_settings(self):
         # Collect sound event values
