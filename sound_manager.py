@@ -147,21 +147,18 @@ class SoundManager:
             self._alarm_stop.set()
 
     def test_sound(self, sound_value: str) -> bool:
-        """Test a sound (blocking). Returns True if successful."""
+        """Test a sound — non-blocking, stops previous instantly."""
         if not sound_value or sound_value == "mute":
             if QT_AVAILABLE:
                 QMessageBox.information(None, "Test", "No sound selected or mute.")
             return False
+        self.stop_all()
         try:
-            self.stop_all()
-            self._play_once(sound_value, blocking=True)
+            self._play_once(sound_value)   # بدون blocking
             return True
         except Exception as e:
             if QT_AVAILABLE:
-                QMessageBox.warning(None, "Test Failed",
-                    f"Cannot play:\n{sound_value}\n\n{str(e)}\n\n"
-                    "Only .wav files and system sounds are supported.\n"
-                    "Convert MP3/OGG to .wav using an online converter.")
+                QMessageBox.warning(None, "Test Failed", str(e))
             return False
 
     def is_alarm_active(self) -> bool:
@@ -223,35 +220,19 @@ class SoundManager:
         except Exception as e:
             print(f"[SoundManager] System sound error: {e}")
 
-    def _play_file(self, path: str, blocking: bool):
+    def _play_file(self, path: str, blocking: bool = False):
         p = Path(path).resolve()
         if not p.exists():
             raise FileNotFoundError(f"File not found: {p}")
-
         if p.suffix.lower() != ".wav":
             raise RuntimeError(
                 f"Only .wav files supported. '{p.suffix}' is not allowed.\n"
                 "Please convert your audio to .wav format."
             )
 
-        if blocking:
-            # پخش همگام (blocking) – قابل توقف نیست
-            winsound.PlaySound(str(p), winsound.SND_FILENAME | winsound.SND_NODEFAULT)
-        else:
-            # پخش ناهمگام در ترد جداگانه با قابلیت توقف
-            def _play_wav():
-                self._stop_flag.clear()
-                winsound.PlaySound(str(p), winsound.SND_FILENAME | winsound.SND_NODEFAULT | winsound.SND_ASYNC)
-                # حلقه انتظار تا پایان صدا یا درخواست توقف
-                while not self._stop_flag.is_set():
-                    time.sleep(0.1)
-                    # بررسی پایان صدا با استفاده از تابع زیر (غیرمستقیم)
-                    # winsound برای SND_ASYNC راهی برای تشخیص پایان ندارد.
-                    # بنابراین فقط پس از توقف اجباری یا پایان طبیعی می‌شکنیم.
-                    # راه‌حل: پس از 3 ثانیه فرض می‌کنیم صدا تمام شده (برای فایل‌های کوتاه)
-                    # اما بهتر است از تایمر استفاده نکنیم. به جای آن، فقط توقف دستی را چک می‌کنیم.
-                winsound.PlaySound(None, 0)  # توقف در صورت درخواست
-            threading.Thread(target=_play_wav, daemon=True).start()
+        # همیشه SND_ASYNC — هیچ‌وقت UI رو block نمی‌کنه
+        self._stop_flag.clear()
+        winsound.PlaySound(str(p), winsound.SND_FILENAME | winsound.SND_NODEFAULT | winsound.SND_ASYNC)
 
     # ──────────────────────────────────────────────────────────────────────────
     # Alarm loop
