@@ -20,7 +20,7 @@ from PyQt5.QtCore import Qt, QDateTime, QTimer
 from PyQt5.QtGui import QFont, QColor
 from db_manager import DatabaseManager
 from smart_scheduler import SmartScheduler
-
+from pathlib import Path
 
 PRIORITY_MAP    = {1:"🟢 Low", 2:"🔵 Medium", 3:"🟠 High", 4:"🔴 Urgent"}
 PRIORITY_COLORS = {1:"#a6e3a1", 2:"#89b4fa", 3:"#fab387", 4:"#f38ba8"}
@@ -842,7 +842,7 @@ class ManagementPanel(QMainWindow):
     # ── Settings Tab (enhanced with full sound customization) ─────────────────
 
     def _build_settings_tab(self) -> QWidget:
-        from sound_manager import SoundManager, SYSTEM_SOUND_LABELS, DEFAULT_SOUNDS
+        from sound_manager import SoundManager, SYSTEM_SOUND_LABELS, DEFAULT_SOUNDS, get_builtin_sound, BUILTIN_WAV_NAMES
 
         w = QWidget()
         outer = QVBoxLayout(w)
@@ -917,38 +917,80 @@ class ManagementPanel(QMainWindow):
         ]
 
         BUILTIN_SOUNDS = list(SYSTEM_SOUND_LABELS.items())
+
+        # اضافه کردن built-in wav ها به ابتدای لیست
+        from sound_manager import get_sounds_dir, BUILTIN_WAV_NAMES
+        for ev_key, fname in BUILTIN_WAV_NAMES.items():
+            wav_path = get_sounds_dir() / fname
+            if wav_path.exists():
+                BUILTIN_WAV_SOUNDS_MAP = True  # flag
+                break
+
         self._sound_combos = {}
 
         for event_key, event_label in SOUND_EVENTS:
             row = QHBoxLayout()
             row.setSpacing(6)
+
             lbl = QLabel(event_label)
             lbl.setFixedWidth(200)
             lbl.setStyleSheet("color:#a6adc8;font-size:12px;background:transparent;")
             row.addWidget(lbl)
 
             cmb = QComboBox()
+
+            # ── Built-in wav (اول لیست) ──────────────────────────────────────────
+            builtin_fname = BUILTIN_WAV_NAMES.get(event_key, "")
+            builtin_path  = get_sounds_dir() / builtin_fname
+            if builtin_path.exists():
+                cmb.addItem(f"🎵 {builtin_fname}  [built-in]", f"file:{builtin_path}")
+
+            # ── System sounds ─────────────────────────────────────────────────────
             for val, name in BUILTIN_SOUNDS:
                 cmb.addItem(name, val)
+
+            # ── Browse ────────────────────────────────────────────────────────────
             cmb.addItem("📂 Custom file...", "__browse__")
 
+            # ── انتخاب مقدار فعلی ────────────────────────────────────────────────
             cur = cfg.get(f"sound_{event_key}", DEFAULT_SOUNDS.get(event_key, "mute"))
+
+            # اگه مقدار DB هنوز system sound قدیمیه ولی wav built-in وجود داره
+            # → wav built-in رو انتخاب کن (اولین بار بعد از نصب صداها)
+            if not cur.startswith("file:") and builtin_path.exists():
+                cur = f"file:{builtin_path}"
+
             idx2 = cmb.findData(cur)
             if idx2 >= 0:
                 cmb.setCurrentIndex(idx2)
-            else:
-                cmb.addItem(f"🎵 {cur[-30:]}", cur)
-                cmb.setCurrentIndex(cmb.count() - 1)
+            elif cur.startswith("file:"):
+                short = Path(cur[5:]).name
+                cmb.insertItem(cmb.count() - 1, f"🎵 {short}", cur)
+                cmb.setCurrentIndex(cmb.count() - 2)
 
+            # ── Browse handler ────────────────────────────────────────────────────
             def _on_change(index, c=cmb, ek=event_key):
-                if c.itemData(index) == "__browse__":
-                    path, _ = QFileDialog.getOpenFileName(self, "Select Sound File", "", "Audio (*.wav *.mp3 *.ogg)")
-                    if path:
-                        val2 = f"file:{path}"
-                        c.insertItem(c.count() - 1, f"🎵 {path[-30:]}", val2)
-                        c.setCurrentIndex(c.count() - 2)
+                if c.itemData(index) != "__browse__":
+                    return
+                path, _ = QFileDialog.getOpenFileName(
+                    self, "Select Sound File", "", "WAV files (*.wav)"
+                )
+                if not path:
+                    c.setCurrentIndex(0)
+                    return
+                try:
+                    file_val, display = snd.import_custom_sound(path, ek)
+                    # بررسی تکراری نبودن در combobox
+                    existing_idx = c.findData(file_val)
+                    if existing_idx >= 0:
+                        c.setCurrentIndex(existing_idx)
                     else:
-                        c.setCurrentIndex(0)
+                        c.insertItem(c.count() - 1, f"🎵 {display}", file_val)
+                        c.setCurrentIndex(c.count() - 2)
+                except RuntimeError as e:
+                    from PyQt5.QtWidgets import QMessageBox
+                    QMessageBox.warning(self, "Invalid File", str(e))
+                    c.setCurrentIndex(0)
 
             cmb.currentIndexChanged.connect(_on_change)
             self._sound_combos[event_key] = cmb
@@ -962,7 +1004,7 @@ class ManagementPanel(QMainWindow):
 
             snd_layout.addLayout(row)
 
-        layout.addWidget(grp_snd)
+        layout.addWidget(grp_snd)   
 
         # ── Alarm Settings (confirm screen) ───────────────────────────────────
         grp_alarm = QGroupBox("🚨 Confirm Screen Alarm")

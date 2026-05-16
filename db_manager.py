@@ -66,7 +66,6 @@ class DatabaseManager:
         if not self.config_path.exists():
             self._write(self.config_path, DEFAULT_CONFIG)
         else:
-            # Merge new default keys into existing config (forward-compatible)
             existing = self._read(self.config_path)
             updated  = False
             for k, v in DEFAULT_CONFIG.items():
@@ -75,6 +74,35 @@ class DatabaseManager:
                     updated = True
             if updated:
                 self._write(self.config_path, existing)
+
+        # ── اعمال خودکار built-in wav ها ─────────────────────────────────────
+        self._apply_builtin_sounds()
+
+    def _apply_builtin_sounds(self):
+        """
+        اگه فایل wav built-in وجود داشت و در config هنوز system sound ذخیره‌ست،
+        مقدار رو به wav آپدیت می‌کنه — بدون نیاز به save دستی کاربر.
+        """
+        try:
+            from sound_manager import get_sounds_dir, BUILTIN_WAV_NAMES
+        except ImportError:
+            return
+
+        cfg     = self._read(self.config_path)
+        updated = False
+
+        for event_key, fname in BUILTIN_WAV_NAMES.items():
+            wav_path  = get_sounds_dir() / fname
+            cfg_key   = f"sound_{event_key}"
+            cur_value = cfg.get(cfg_key, "")
+
+            # فقط اگه فایل وجود داره و مقدار فعلی system sound یا خالیه
+            if wav_path.exists() and not cur_value.startswith("file:"):
+                cfg[cfg_key] = f"file:{wav_path}"
+                updated = True
+
+        if updated:
+            self._write(self.config_path, cfg)
 
     @staticmethod
     def _read(path: Path):

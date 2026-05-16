@@ -12,6 +12,39 @@ import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
+import sys
+import shutil
+
+def get_sounds_dir() -> Path:
+    """مسیر پوشه sounds — هم در dev هم بعد از PyInstaller exe"""
+    if getattr(sys, "frozen", False):
+        # حالت exe — PyInstaller همه چیز رو در _MEIPASS می‌ذاره
+        base = Path(sys._MEIPASS)
+    else:
+        base = Path(__file__).parent
+    return base / "sounds"
+
+# اسامی فایل‌های built-in برای هر رویداد
+BUILTIN_WAV_NAMES = {
+    "session_start":    "session_start.wav",
+    "short_break":      "short_break.wav",
+    "long_break":       "long_break.wav",
+    "confirm_screen":   "confirm_screen.wav",
+    "task_start":       "task_start.wav",
+    "session_complete": "session_complete.wav",
+}
+
+def get_builtin_sound(event_key: str) -> str:
+    """
+    مسیر فایل wav built-in رو برمی‌گردونه.
+    اگه فایل وجود نداشت، system sound رو fallback می‌ده.
+    """
+    path = get_sounds_dir() / BUILTIN_WAV_NAMES.get(event_key, "")
+    if path.exists():
+        return f"file:{path}"
+    return DEFAULT_SOUNDS.get(event_key, "mute")
+
+
 
 try:
     import winsound
@@ -42,14 +75,23 @@ SYSTEM_SOUND_LABELS = {
     "mute":               "🔇 Mute",
 }
 
-DEFAULT_SOUNDS = {
-    "session_start":   "system:asterisk",
-    "short_break":     "system:exclamation",
-    "long_break":      "system:question",
-    "confirm_screen":  "system:critical",
-    "task_start":      "system:asterisk",
-    "session_complete":"system:default",
-}
+# جدید — dynamic بر اساس وجود فایل:
+def _get_default_sounds() -> dict:
+    result = {}
+    fallbacks = {
+        "session_start":    "system:asterisk",
+        "short_break":      "system:exclamation",
+        "long_break":       "system:question",
+        "confirm_screen":   "system:critical",
+        "task_start":       "system:asterisk",
+        "session_complete": "system:default",
+    }
+    for key, fallback in fallbacks.items():
+        wav = get_sounds_dir() / BUILTIN_WAV_NAMES.get(key, "")
+        result[key] = f"file:{wav}" if wav.exists() else fallback
+    return result
+
+DEFAULT_SOUNDS = _get_default_sounds()
 
 
 class SoundManager:
@@ -124,6 +166,35 @@ class SoundManager:
 
     def is_alarm_active(self) -> bool:
         return self._alarm_active
+    
+    def import_custom_sound(self, src_path: str, event_key: str) -> tuple:
+        """
+        فایل wav انتخاب‌شده رو به پوشه sounds کپی می‌کنه.
+        اسم فایل = اسم استاندارد رویداد (session_start.wav و غیره).
+        اگه فایل تکراری بود شماره می‌گذاره.
+        Returns: (file_value, display_name)
+        """
+        src = Path(src_path)
+        if src.suffix.lower() != ".wav":
+            raise RuntimeError("Only .wav files are supported.")
+
+        sounds_dir = get_sounds_dir()
+        sounds_dir.mkdir(parents=True, exist_ok=True)
+
+        base_name = BUILTIN_WAV_NAMES.get(event_key, src.name)
+        stem      = Path(base_name).stem
+        dest      = sounds_dir / base_name
+
+        counter = 1
+        while dest.exists() and dest.read_bytes() != src.read_bytes():
+            dest = sounds_dir / f"{stem}_{counter}.wav"
+            counter += 1
+
+        if not dest.exists():
+            shutil.copy2(str(src), str(dest))
+
+        display = dest.name
+        return f"file:{dest}", display
 
     # ──────────────────────────────────────────────────────────────────────────
     # Playback
