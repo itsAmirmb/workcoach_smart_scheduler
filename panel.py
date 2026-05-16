@@ -58,6 +58,16 @@ class TaskRowWidget(QFrame):
         layout.setContentsMargins(16, 10, 12, 10)
         layout.setSpacing(0)
 
+
+        # ── Checkbox انتخاب ───────────────────────────────────────────────────
+        self.chk_select = QCheckBox()
+        self.chk_select.setFixedWidth(24)
+        self.chk_select.setObjectName("task_select_chk")
+        self.chk_select.setChecked(self.task["id"] in self.panel._selected_ids)
+        self.chk_select.toggled.connect(self._on_select)
+        layout.addWidget(self.chk_select)
+        # ───────────────────────────────────────────────────────────────────────
+
         task    = self.task
         tid     = task["id"]
         now     = datetime.now()
@@ -137,6 +147,19 @@ class TaskRowWidget(QFrame):
         btn_del = _btn("🗑️","Delete"); btn_del.clicked.connect(lambda: self.panel._delete_task(tid))
         btn_col.addWidget(btn_del)
         layout.addLayout(btn_col)
+
+
+    def _on_select(self, checked: bool):
+        tid = self.task["id"]
+        if checked:
+            self.panel._selected_ids.add(tid)
+        else:
+            self.panel._selected_ids.discard(tid)
+        self.panel._update_bulk_bar()
+        # highlight ردیف
+        self.setStyleSheet(
+            "TaskRowWidget{background:#2a2a45;border-radius:8px;}" if checked else ""
+        )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -386,6 +409,7 @@ class ManagementPanel(QMainWindow):
         self.scheduler  = scheduler or SmartScheduler(db)
         self.widget_ref = widget_ref
         self._group_widgets: list = []
+        self._selected_ids: set = set()   # id تسک‌های انتخاب‌شده
 
         self.setWindowTitle("WorkCoach — Management Panel")
         self.setMinimumSize(920, 640)
@@ -404,7 +428,7 @@ class ManagementPanel(QMainWindow):
         self.setMinimumSize(900, 600)
 
         # حداکثر اندازه بدون محدودیت (کاربر می‌تواند هر قدر بزرگ کند)
-        self.setMaximumSize(1020, 700)
+        # self.setMaximumSize(1020, 700)
 
         
         # در انتهای __init__
@@ -418,6 +442,17 @@ class ManagementPanel(QMainWindow):
         outer.setContentsMargins(16,16,16,16); outer.setSpacing(10)
 
         toolbar = QHBoxLayout(); toolbar.setSpacing(8)
+
+        # ── نوار عملیات گروهی ────────────────────────────────────────────────
+        self.bulk_bar = self._build_bulk_bar()
+        outer.addWidget(self.bulk_bar)
+        self.bulk_bar.setVisible(False)   # اول مخفیه
+
+        self.lbl_overview = QLabel(""); self.lbl_overview.setObjectName("overview_bar")
+        outer.addWidget(self.lbl_overview)
+        # ── نوار عملیات گروهی ────────────────────────────────────────────────end
+
+
         def tb(label, primary=False):
             b = QPushButton(label); b.setObjectName("btn_primary" if primary else "btn_secondary"); return b
 
@@ -459,6 +494,170 @@ class ManagementPanel(QMainWindow):
 
         self._load_tasks()
         return w
+    
+
+    def _build_bulk_bar(self) -> QWidget:
+        bar = QFrame(); bar.setObjectName("bulk_bar")
+        bar.setStyleSheet(
+            "QFrame#bulk_bar{background:#2a2a45;border-radius:10px;"
+            "border:1px solid #45475a;padding:4px;}"
+        )
+        row = QHBoxLayout(bar); row.setContentsMargins(12,6,12,6); row.setSpacing(8)
+
+        self.lbl_bulk_count = QLabel("0 selected")
+        self.lbl_bulk_count.setStyleSheet("color:#cdd6f4;font-size:13px;font-weight:bold;")
+        row.addWidget(self.lbl_bulk_count)
+
+        row.addSpacing(12)
+
+        def _bulk_btn(label, tip, slot, danger=False):
+            b = QPushButton(label)
+            b.setObjectName("btn_secondary" if not danger else "btn_danger")
+            b.setToolTip(tip)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+            return b
+
+        _bulk_btn("📅 Set Deadline",      "Set deadline N days from today (0=today, negative=past)",  self._bulk_set_deadline)
+        _bulk_btn("📅 Increase Deadline", "Add N days to each task's existing deadline",              self._bulk_increase_deadline)
+        _bulk_btn("🏷️ Set Priority",      "Change priority for selected",                             self._bulk_set_priority)
+        _bulk_btn("📦 Move Category",     "Move to another category",                                 self._bulk_move_category)
+        _bulk_btn("✅ Mark Done",          "Mark selected as done",                                    self._bulk_mark_done)
+        _bulk_btn("↩️ Unmark",            "Reset progress to 0 and status to todo",                  self._bulk_unmark)
+        _bulk_btn("🗑️ Delete Selected",   "Delete selected tasks",                                    self._bulk_delete, danger=True)
+
+        row.addStretch()
+
+        btn_clear = QPushButton("✕ Clear")
+        btn_clear.setObjectName("btn_secondary")
+        btn_clear.clicked.connect(self._clear_selection)
+        row.addWidget(btn_clear)
+
+        return bar
+
+    def _update_bulk_bar(self):
+        count = len(self._selected_ids)
+        self.bulk_bar.setVisible(count > 0)   # ← hide وقتی خالیه
+        self.lbl_bulk_count.setText(f"{count} task{'s' if count!=1 else ''} selected")
+
+    def _clear_selection(self):
+        self._selected_ids.clear()
+        self.bulk_bar.setVisible(False)   # ← مستقیم hide کن
+        self._load_tasks()
+
+
+    def _bulk_set_deadline(self):
+        from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QSpinBox, QLabel, QDialogButtonBox
+        dlg = QDialog(self); dlg.setWindowTitle("Set Deadline")
+        dlg.setStyleSheet(DARK_MSG)
+        vbox = QVBoxLayout(dlg)
+        vbox.addWidget(QLabel(f"Set deadline for {len(self._selected_ids)} tasks:"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("In"))
+        spin = QSpinBox()
+        spin.setRange(-365, 365)   # ← منفی و صفر هم مجازه
+        spin.setValue(7)
+        spin.setSuffix(" days from today  (0 = today, negative = past)")
+        row.addWidget(spin); row.addStretch()
+        vbox.addLayout(row)
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
+        vbox.addWidget(btns)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        from datetime import date, timedelta
+        deadline = (date.today() + timedelta(days=spin.value())).isoformat() + "T23:59"
+        for tid in self._selected_ids:
+            self.db.update_task(tid, deadline=deadline)
+        self._clear_selection()
+
+
+    def _bulk_increase_deadline(self):
+        from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QSpinBox, QLabel, QDialogButtonBox
+        dlg = QDialog(self); dlg.setWindowTitle("Increase Deadline")
+        dlg.setStyleSheet(DARK_MSG)
+        vbox = QVBoxLayout(dlg)
+        vbox.addWidget(QLabel(f"Add N days to deadline of {len(self._selected_ids)} tasks:"))
+        vbox.addWidget(QLabel("Tasks without a deadline will be skipped.", ))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Add"))
+        spin = QSpinBox()
+        spin.setRange(-365, 365)   # منفی = جلو کشیدن ددلاین
+        spin.setValue(7)
+        spin.setSuffix(" days")
+        row.addWidget(spin); row.addStretch()
+        vbox.addLayout(row)
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
+        vbox.addWidget(btns)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        from datetime import datetime, timedelta
+        for tid in self._selected_ids:
+            task = self.db.get_task_by_id(tid)
+            if not task or not task.get("deadline"):
+                continue   # بدون deadline رد می‌شه
+            try:
+                dl  = datetime.fromisoformat(task["deadline"])
+                new = (dl + timedelta(days=spin.value())).isoformat()[:16]  # YYYY-MM-DDTHH:MM
+                self.db.update_task(tid, deadline=new)
+            except Exception:
+                continue
+        self._clear_selection()
+
+
+    def _bulk_set_priority(self):
+        from PyQt5.QtWidgets import QInputDialog
+        levels = ["1 — Low", "2 — Normal", "3 — High", "4 — Critical"]
+        choice, ok = QInputDialog.getItem(self, "Set Priority", "Priority:", levels, 1, False)
+        if not ok: return
+        pri = int(choice[0])
+        for tid in self._selected_ids:
+            self.db.update_task(tid, priority=pri)
+        self._clear_selection()
+
+    def _bulk_move_category(self):
+        from PyQt5.QtWidgets import QInputDialog
+        cats = self.db.get_categories()
+        choice, ok = QInputDialog.getItem(self, "Move Category", "Target category:", cats, 0, False)
+        if not ok: return
+        for tid in self._selected_ids:
+            self.db.update_task(tid, category=choice)
+        self._clear_selection()
+
+    def _bulk_mark_done(self):
+        from PyQt5.QtWidgets import QMessageBox
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Mark Done")
+        mb.setText(f"Mark {len(self._selected_ids)} tasks as done?")
+        mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        if mb.exec_() != QMessageBox.Yes: return
+        for tid in self._selected_ids:
+            self.db.mark_done(tid)
+        self._clear_selection()
+
+    def _bulk_unmark(self):
+        from PyQt5.QtWidgets import QMessageBox
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Unmark Tasks")
+        mb.setText(f"Reset {len(self._selected_ids)} tasks to todo with 0% progress?")
+        mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        if mb.exec_() != QMessageBox.Yes:
+            return
+        for tid in self._selected_ids:
+            self.db.update_task(tid, status="todo", progress_percent=0, actual_minutes=0)
+        self._clear_selection()
+
+    def _bulk_delete(self):
+        from PyQt5.QtWidgets import QMessageBox
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb.setWindowTitle("Delete Tasks")
+        mb.setText(f"Delete {len(self._selected_ids)} tasks? This cannot be undone.")
+        mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        if mb.exec_() != QMessageBox.Yes: return
+        for tid in list(self._selected_ids):
+            self.db.delete_task(tid)
+        self._clear_selection()
 
     def _load_tasks(self):
         self._group_widgets.clear()
@@ -1243,6 +1442,10 @@ class ManagementPanel(QMainWindow):
             QSpinBox,QDoubleSpinBox,QLineEdit,QComboBox,QTextEdit,QDateTimeEdit{
                 background:#313244;color:#cdd6f4;border:1px solid #45475a;border-radius:6px;padding:5px;}
             QLabel#lbl_stats{background:#181825;border-radius:8px;padding:12px;color:#cdd6f4;font-size:13px;}
+            QCheckBox#task_select_chk{spacing:0px;}
+            QCheckBox#task_select_chk::indicator{width:16px;height:16px;border-radius:4px;
+                border:1px solid #45475a;background:#1e1e2e;}
+            QCheckBox#task_select_chk::indicator:checked{background:#89b4fa;border-color:#89b4fa;}
             QCheckBox{color:#cdd6f4;}
             QScrollArea{background:transparent;border:none;}
             QScrollBar:vertical{background:#181825;width:8px;border-radius:4px;}
