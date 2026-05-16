@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import (
     QFrame, QGroupBox, QScrollArea, QProgressBar,
     QInputDialog, QListWidget, QListWidgetItem,
     QAbstractItemView, QFileDialog,
-    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractScrollArea,
+    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractScrollArea, QSplitter
 )
 from PyQt5.QtCore import Qt, QDateTime, QTimer
 from PyQt5.QtGui import QFont, QColor
@@ -607,28 +607,51 @@ class ManagementPanel(QMainWindow):
         self.deadline_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
         layout.addWidget(self.deadline_table)
 
-        # ── Analysis sub-tabs (جایگزین دکمه Full Analysis) ───────────────────
-        self._analysis_result = None   # lazy: None تا اولین بار لود بشه
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setHandleWidth(6)
+        splitter.setStyleSheet("""
+            QSplitter::handle        { background:#313244; border-radius:3px; }
+            QSplitter::handle:hover  { background:#45475a; }
+        """)
 
-        self._analysis_tabs = QTabWidget()
+        # ── چپ: Day Plan ──────────────────────────────────────────────────────
+        left    = QWidget(); left.setStyleSheet("background:transparent;")
+        left_vl = QVBoxLayout(left)
+        left_vl.setContentsMargins(0, 0, 4, 0); left_vl.setSpacing(6)
 
+        lbl_dp = QLabel("📅 Day Plan")
+        lbl_dp.setStyleSheet(
+            "color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
+        left_vl.addWidget(lbl_dp)
 
-
-        # Day Plan tab
         self._dayplan_scroll = QScrollArea()
         self._dayplan_scroll.setWidgetResizable(True)
         self._dayplan_scroll.setFrameShape(QFrame.NoFrame)
-        self._dayplan_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
-        self._analysis_tabs.addTab(self._dayplan_scroll, "📅 Day Plan")
+        self._dayplan_scroll.setWidget(
+            self._make_placeholder("Click 🔄 Recalculate to load."))
+        left_vl.addWidget(self._dayplan_scroll)
 
-        # Ranking tab
+        # ── راست: Ranking ─────────────────────────────────────────────────────
+        right    = QWidget(); right.setStyleSheet("background:transparent;")
+        right_vl = QVBoxLayout(right)
+        right_vl.setContentsMargins(4, 0, 0, 0); right_vl.setSpacing(6)
+
+        lbl_rk = QLabel("🏆 Ranking")
+        lbl_rk.setStyleSheet(
+            "color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
+        right_vl.addWidget(lbl_rk)
+
         self._ranking_scroll = QScrollArea()
         self._ranking_scroll.setWidgetResizable(True)
         self._ranking_scroll.setFrameShape(QFrame.NoFrame)
-        self._ranking_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
-        self._analysis_tabs.addTab(self._ranking_scroll, "🏆 Ranking")
+        self._ranking_scroll.setWidget(
+            self._make_placeholder("Click 🔄 Recalculate to load."))
+        right_vl.addWidget(self._ranking_scroll)
 
-        layout.addWidget(self._analysis_tabs)
+        splitter.addWidget(left)
+        splitter.addWidget(right)
+        splitter.setSizes([1, 1])   # شروع 50/50 — کاربر میتونه drag کنه
+        layout.addWidget(splitter)
 
         self._load_stats()
         return w
