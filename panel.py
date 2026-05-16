@@ -13,7 +13,8 @@ from PyQt5.QtWidgets import (
     QFrame, QGroupBox, QScrollArea, QProgressBar,
     QInputDialog, QListWidget, QListWidgetItem,
     QAbstractItemView, QFileDialog,
-    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractScrollArea, QSplitter
+    QTableWidget, QTableWidgetItem, QHeaderView,
+    QAbstractScrollArea, QSplitter, QSizePolicy 
 )
 from PyQt5.QtCore import Qt, QDateTime, QTimer
 from PyQt5.QtGui import QFont, QColor
@@ -387,7 +388,7 @@ class ManagementPanel(QMainWindow):
         self._group_widgets: list = []
 
         self.setWindowTitle("WorkCoach — Management Panel")
-        self.setMinimumSize(980, 640)
+        self.setMinimumSize(920, 640)
         self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
 
         tabs = QTabWidget()
@@ -396,6 +397,19 @@ class ManagementPanel(QMainWindow):
         tabs.addTab(self._build_settings_tab(), "⚙️ Settings")
         self.setCentralWidget(tabs)
         self._apply_style()
+        # اندازه اولیه دلخواه (مثلاً 1100×750)
+        self.resize(920, 640)
+
+        # حداقل اندازه دلخواه (اختیاری، از کوچک شدن بیش از حد جلوگیری می‌کند)
+        self.setMinimumSize(900, 600)
+
+        # حداکثر اندازه بدون محدودیت (کاربر می‌تواند هر قدر بزرگ کند)
+        self.setMaximumSize(1020, 700)
+
+        
+        # در انتهای __init__
+        # self.show()  # یا self.adjustSize()
+        # self.setFixedSize(self.sizeHint())
 
     # ── Tasks Tab ─────────────────────────────────────────────────────────────
 
@@ -563,7 +577,7 @@ class ManagementPanel(QMainWindow):
     # ── Stats Tab ─────────────────────────────────────────────────────────────
 
     def _build_stats_tab(self) -> QWidget:
-        w      = QWidget()
+        w = QWidget()
         layout = QVBoxLayout(w)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
@@ -587,7 +601,20 @@ class ManagementPanel(QMainWindow):
         self.lbl_workload.setObjectName("lbl_stats")
         layout.addWidget(self.lbl_workload)
 
-        # ── Deadline table ────────────────────────────────────────────────────
+        # ── ایجاد اسپلیتر عمودی بین جدول و بخش پایین ──────────────────────────
+        vertical_splitter = QSplitter(Qt.Vertical)
+        vertical_splitter.setHandleWidth(6)
+        vertical_splitter.setStyleSheet("""
+            QSplitter::handle {
+                background: #313244;
+                border-radius: 3px;
+            }
+            QSplitter::handle:hover {
+                background: #45475a;
+            }
+        """)
+
+        # 1. جدول ددلاین (قسمت بالای اسپلیتر عمودی)
         self.deadline_table = QTableWidget()
         self.deadline_table.setColumnCount(7)
         self.deadline_table.setHorizontalHeaderLabels([
@@ -599,64 +626,67 @@ class ManagementPanel(QMainWindow):
         header = self.deadline_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.Stretch)
         header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(6, QHeaderView.Stretch)
+        header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.deadline_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
-        layout.addWidget(self.deadline_table)
+        vertical_splitter.addWidget(self.deadline_table)
 
-        splitter = QSplitter(Qt.Horizontal)
-        splitter.setHandleWidth(6)
-        splitter.setStyleSheet("""
-            QSplitter::handle        { background:#313244; border-radius:3px; }
-            QSplitter::handle:hover  { background:#45475a; }
+        # 2. اسپلیتر افقی (Day Plan + Ranking) به عنوان بخش پایینی
+        horizontal_splitter = QSplitter(Qt.Horizontal)
+        horizontal_splitter.setHandleWidth(6)
+        horizontal_splitter.setStyleSheet("""
+            QSplitter::handle { background:#313244; border-radius:3px; }
+            QSplitter::handle:hover { background:#45475a; }
         """)
 
-        # ── چپ: Day Plan ──────────────────────────────────────────────────────
-        left    = QWidget(); left.setStyleSheet("background:transparent;")
+        # چپ: Day Plan
+        left = QWidget()
+        left.setStyleSheet("background:transparent;")
         left_vl = QVBoxLayout(left)
-        left_vl.setContentsMargins(0, 0, 4, 0); left_vl.setSpacing(6)
-
+        left_vl.setContentsMargins(0, 0, 4, 0)
+        left_vl.setSpacing(6)
         lbl_dp = QLabel("📅 Day Plan")
-        lbl_dp.setStyleSheet(
-            "color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
+        lbl_dp.setStyleSheet("color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
         left_vl.addWidget(lbl_dp)
-
         self._dayplan_scroll = QScrollArea()
         self._dayplan_scroll.setWidgetResizable(True)
         self._dayplan_scroll.setFrameShape(QFrame.NoFrame)
-        self._dayplan_scroll.setWidget(
-            self._make_placeholder("Click 🔄 Recalculate to load."))
+        self._dayplan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # غیرفعال اسکرول افقی
+        self._dayplan_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
         left_vl.addWidget(self._dayplan_scroll)
 
-        # ── راست: Ranking ─────────────────────────────────────────────────────
-        right    = QWidget(); right.setStyleSheet("background:transparent;")
+        # راست: Ranking
+        right = QWidget()
+        right.setStyleSheet("background:transparent;")
         right_vl = QVBoxLayout(right)
-        right_vl.setContentsMargins(4, 0, 0, 0); right_vl.setSpacing(6)
-
+        right_vl.setContentsMargins(4, 0, 0, 0)
+        right_vl.setSpacing(6)
         lbl_rk = QLabel("🏆 Ranking")
-        lbl_rk.setStyleSheet(
-            "color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
+        lbl_rk.setStyleSheet("color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
         right_vl.addWidget(lbl_rk)
-
         self._ranking_scroll = QScrollArea()
         self._ranking_scroll.setWidgetResizable(True)
         self._ranking_scroll.setFrameShape(QFrame.NoFrame)
-        self._ranking_scroll.setWidget(
-            self._make_placeholder("Click 🔄 Recalculate to load."))
+        self._ranking_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._ranking_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
         right_vl.addWidget(self._ranking_scroll)
 
-        splitter.addWidget(left)
-        splitter.addWidget(right)
-        splitter.setStretchFactor(0, 10)   # چپ: 5
-        splitter.setStretchFactor(1, 7)   # راست: 6 (20% بزرگتر)
-        layout.addWidget(splitter)
+        horizontal_splitter.addWidget(left)
+        horizontal_splitter.addWidget(right)
+        # تنظیم نسبت عرض: راست 20% بزرگتر از چپ
+        horizontal_splitter.setStretchFactor(0, 10)
+        horizontal_splitter.setStretchFactor(1, 7)
 
-        self._dayplan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self._ranking_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        vertical_splitter.addWidget(horizontal_splitter)
 
+        # تنظیم ارتفاع اولیه برای دو بخش اسپلیتر عمودی (مثلاً جدول 40% و بخش پایین 60%)
+        vertical_splitter.setStretchFactor(0, 2)   # جدول
+        vertical_splitter.setStretchFactor(1, 3)   # بخش پایین (Day Plan + Ranking)
+
+        layout.addWidget(vertical_splitter)
         self._load_stats()
         return w
     
@@ -724,6 +754,7 @@ class ManagementPanel(QMainWindow):
 
             # ستون 1: ددلاین
             dl_item = QTableWidgetItem(deadline_str)
+            dl_item.setTextAlignment(Qt.AlignCenter)     # وسط‌چین
             if days is not None and days < 0:
                 dl_item.setForeground(QColor("#f38ba8"))
             self.deadline_table.setItem(row, 2, dl_item)
@@ -738,6 +769,8 @@ class ManagementPanel(QMainWindow):
             else:
                 days_text = f"{days} days"
             days_item = QTableWidgetItem(days_text)
+            days_item.setTextAlignment(Qt.AlignCenter)     # وسط‌چین
+
             if days is not None and days <= 1:
                 days_item.setForeground(QColor("#f38ba8"))
             elif days is not None and days <= 3:
@@ -749,6 +782,7 @@ class ManagementPanel(QMainWindow):
             # ستون 3: امکان‌پذیری (Feasible)
             status_text = "✅ Feasible" if feasible else "❌ Infeasible"
             status_item = QTableWidgetItem(status_text)
+            status_item.setTextAlignment(Qt.AlignCenter)     # وسط‌چین
             status_item.setForeground(QColor("#a6e3a1") if feasible else QColor("#f38ba8"))
             self.deadline_table.setItem(row, 4, status_item)
 
@@ -800,7 +834,7 @@ class ManagementPanel(QMainWindow):
                 warning_item.setForeground(QColor("#a6e3a1"))
             self.deadline_table.setItem(row, 6, warning_item)
 
-        self.deadline_table.resizeRowsToContents()
+        # self.deadline_table.resizeColumnsToContents()
         self._analysis_result = self.scheduler.build_full_schedule()
         self._populate_dayplan()
         self._populate_ranking()
