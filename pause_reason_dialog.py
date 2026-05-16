@@ -91,10 +91,12 @@ class PauseReasonDialog(QDialog):
         self.setWindowTitle("Quick pause log")
         self.setMinimumWidth(380)
         self.setMaximumWidth(420)
-        # بدون WindowStaysOnTopHint — کاربر قبلاً resume کرده، دیالوگ سبکه
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Tool)
+        
         self.setStyleSheet(STYLE)
         self._build()
+
+    
 
     def _build(self):
         main = QVBoxLayout(self)
@@ -113,10 +115,10 @@ class PauseReasonDialog(QDialog):
         row.addStretch()
         main.addLayout(row)
 
-        sub = QLabel("Pick a reason (or skip — the timer is already running)")
-        sub.setObjectName("subtitle")
-        sub.setWordWrap(True)
-        main.addWidget(sub)
+        # sub = QLabel("Pick a reason (or skip — the timer is already running)")
+        # sub.setObjectName("subtitle")
+        # sub.setWordWrap(True)
+        # main.addWidget(sub)
 
         # ── Reason grid ───────────────────────────────────────────────────────
         grid = QGridLayout()
@@ -124,6 +126,8 @@ class PauseReasonDialog(QDialog):
         for i, (key, label) in enumerate(PAUSE_REASONS):
             btn = QPushButton(label)
             btn.setObjectName("reason_btn")
+            btn.setFocusPolicy(Qt.NoFocus)        # ← دیگه با Tab/Space/Enter فعال نمیشه
+            btn.setAutoDefault(False)            # ← دکمه‌ی پیش‌فرض نباشه
             if key == "other":
                 btn.clicked.connect(self._ask_other)
             else:
@@ -131,14 +135,14 @@ class PauseReasonDialog(QDialog):
             grid.addWidget(btn, i // 2, i % 2)
         main.addLayout(grid)
 
-        # ── Skip ──────────────────────────────────────────────────────────────
-        skip_row = QHBoxLayout()
-        skip_row.addStretch()
-        btn_skip = QPushButton("Skip — don't log")
-        btn_skip.setObjectName("btn_skip")
-        btn_skip.clicked.connect(self.reject)
-        skip_row.addWidget(btn_skip)
-        main.addLayout(skip_row)
+        # # ── Skip ──────────────────────────────────────────────────────────────
+        # skip_row = QHBoxLayout()
+        # skip_row.addStretch()
+        # btn_skip = QPushButton("Skip — don't log")
+        # btn_skip.setObjectName("btn_skip")
+        # btn_skip.clicked.connect(self.reject)
+        # skip_row.addWidget(btn_skip)
+        # main.addLayout(skip_row)
 
     def _ask_other(self):
         dlg = QInputDialog(self)

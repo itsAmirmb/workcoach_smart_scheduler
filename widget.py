@@ -13,7 +13,7 @@ from PyQt5.QtCore import Qt, QTimer, QPoint, pyqtSignal, QObject, QRectF
 from PyQt5.QtGui import QColor, QPainter, QPainterPath
 from db_manager import DatabaseManager
 from timer_engine import TimerEngine
-
+from mini_widget import MiniWidget
 
 def _play_system_sound(name: str):
     """Module-level — safe to call from any thread."""
@@ -97,6 +97,11 @@ class DesktopWidget(QWidget):
         self._ui_timer.timeout.connect(self._refresh_ui)
         self._ui_timer.start(500)
         self._refresh_ui()
+        self._mini = MiniWidget(self)
+        # موقعیت ذخیره‌شده رو بار کن
+        mini_pos = self.db.get_config().get("mini_widget_position", None)
+        if mini_pos:
+            self._mini.move(mini_pos[0], mini_pos[1])
 
 
     def _setup_window(self):
@@ -144,6 +149,15 @@ class DesktopWidget(QWidget):
         self.btn_panel.setFixedSize(28,28); self.btn_panel.setObjectName("btn_icon")
         self.btn_panel.setToolTip("Management panel"); self.btn_panel.clicked.connect(self.panel_callback)
         header.addWidget(self.btn_panel)
+
+
+        self.btn_mini = QPushButton("⊟")
+        self.btn_mini.setFixedSize(28, 28)
+        self.btn_mini.setObjectName("btn_icon")
+        self.btn_mini.setToolTip("Mini mode")
+        self.btn_mini.clicked.connect(self._go_mini)
+        header.addWidget(self.btn_mini)
+
 
         self.btn_exit = QPushButton("✕")
         self.btn_exit.setFixedSize(28,28); self.btn_exit.setObjectName("btn_exit")
@@ -273,6 +287,9 @@ class DesktopWidget(QWidget):
         else:
             self.lbl_next.setText("")
 
+        if hasattr(self, "_mini") and self._mini.isVisible():
+            self._mini._sync()
+
     def _show_review(self):
         from session_review import SessionReviewDialog
         dlg = SessionReviewDialog(
@@ -300,6 +317,9 @@ class DesktopWidget(QWidget):
             self._alarm_timer.stop()
             self._alarm_secs = 0
             self.btn_confirm.setText("▶ I'm Ready!")
+
+        if hasattr(self, "_mini"):
+            self._mini._sync_state(state)
 
     def _play_sound(self):
         """Called when a slot completes — play sound for the next slot type."""
@@ -337,9 +357,7 @@ class DesktopWidget(QWidget):
             self._apply_state("paused")
 
         elif self.engine.state == "paused":
-            # ── اول resume کن (timer بلافاصله شروع میشه) ─────────────────────
-            self.engine.resume()
-            self._apply_state("running")
+            
 
             # ── بعد چک کن pause چقدر طول کشید ───────────────────────────────
             from pause_reason_dialog import PauseReasonDialog, should_ask_pause_reason
@@ -356,7 +374,11 @@ class DesktopWidget(QWidget):
                     parent             = self,
                 )
                 dlg.exec_()   # کاربر هر وقت خواست skip میکنه — timer در حال اجراست
+            # ── اول resume کن (timer بلافاصله شروع میشه) ─────────────────────
+            self.engine.resume()
+            self._apply_state("running")
 
+            
     def _on_stop(self):
         self._snd.stop_all()
         mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
@@ -407,6 +429,19 @@ class DesktopWidget(QWidget):
             self.engine.stop()
             from PyQt5.QtWidgets import QApplication
             QApplication.instance().quit()
+
+    def _go_mini(self):
+        """Switch to mini mode."""
+        # موقعیت mini رو کنار widget اصلی بذار
+        cur_pos = self.pos()
+        mini_pos = self.db.get_config().get(
+            "mini_widget_position", [cur_pos.x(), cur_pos.y()])
+        self._mini.move(mini_pos[0], mini_pos[1])
+        self._mini._sync()
+        self._mini._sync_state(self.engine.state)
+        self.hide()
+        self._mini.show()
+        self._mini.raise_()
 
     def closeEvent(self, event):
         """Hide to tray instead of closing."""
