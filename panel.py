@@ -387,7 +387,7 @@ class ManagementPanel(QMainWindow):
         self._group_widgets: list = []
 
         self.setWindowTitle("WorkCoach — Management Panel")
-        self.setMinimumSize(920, 640)
+        self.setMinimumSize(980, 640)
         self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
 
         tabs = QTabWidget()
@@ -650,8 +650,12 @@ class ManagementPanel(QMainWindow):
 
         splitter.addWidget(left)
         splitter.addWidget(right)
-        splitter.setSizes([1, 1])   # شروع 50/50 — کاربر میتونه drag کنه
+        splitter.setStretchFactor(0, 10)   # چپ: 5
+        splitter.setStretchFactor(1, 7)   # راست: 6 (20% بزرگتر)
         layout.addWidget(splitter)
+
+        self._dayplan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._ranking_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         self._load_stats()
         return w
