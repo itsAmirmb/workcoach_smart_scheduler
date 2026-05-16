@@ -357,7 +357,9 @@ class DesktopWidget(QWidget):
             self._apply_state("paused")
 
         elif self.engine.state == "paused":
-            
+            # ── اول resume کن (timer بلافاصله شروع میشه) ─────────────────────
+            self.engine.resume()
+            self._apply_state("running")
 
             # ── بعد چک کن pause چقدر طول کشید ───────────────────────────────
             from pause_reason_dialog import PauseReasonDialog, should_ask_pause_reason
@@ -374,9 +376,7 @@ class DesktopWidget(QWidget):
                     parent             = self,
                 )
                 dlg.exec_()   # کاربر هر وقت خواست skip میکنه — timer در حال اجراست
-            # ── اول resume کن (timer بلافاصله شروع میشه) ─────────────────────
-            self.engine.resume()
-            self._apply_state("running")
+            
 
             
     def _on_stop(self):
