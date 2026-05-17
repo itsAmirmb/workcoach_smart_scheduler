@@ -84,6 +84,7 @@ class MiniWidget(QWidget):
         self._hover_btn = False
         self._expand_anim = None
         self._hide_anim = None
+        
 
         # اضافه شده برای hover ویجت
         self._widget_hovered = False
@@ -149,16 +150,16 @@ class MiniWidget(QWidget):
         self._ring_progress = int(value)
         self.update()
 
-    # ──────────────── انیمیشن نوار پیشرفت (بدون تغییر) ────────────────
-    def _animate_progress_bar(self, target_value: int):
-        if self._progress_animation and self._progress_animation.state() == QPropertyAnimation.Running:
-            self._progress_animation.stop()
-        self._progress_animation = QPropertyAnimation(self.slot_progress_bar, b"value", self)
-        self._progress_animation.setDuration(250)
-        self._progress_animation.setStartValue(self.slot_progress_bar.value())
-        self._progress_animation.setEndValue(target_value)
-        self._progress_animation.setEasingCurve(QEasingCurve.OutQuad)
-        self._progress_animation.start()
+    # # ──────────────── انیمیشن نوار پیشرفت (بدون تغییر) ────────────────
+    # def _animate_progress_bar(self, target_value: int):
+    #     if self._progress_animation and self._progress_animation.state() == QPropertyAnimation.Running:
+    #         self._progress_animation.stop()
+    #     self._progress_animation = QPropertyAnimation(self.slot_progress_bar, b"value", self)
+    #     self._progress_animation.setDuration(250)
+    #     self._progress_animation.setStartValue(self.slot_progress_bar.value())
+    #     self._progress_animation.setEndValue(target_value)
+    #     self._progress_animation.setEasingCurve(QEasingCurve.OutQuad)
+    #     self._progress_animation.start()
 
     # ──────────────── تنظیم پنجره ────────────────
     def _setup_window(self):
@@ -413,11 +414,12 @@ class MiniWidget(QWidget):
             self.btn_pause.setVisible(False)
             self.update()
             return
+
+        # به‌روزرسانی تولتیپ در صورت نمایش
         if self._custom_tooltip.isVisible():
             new_text = self._get_tooltip_text()
             self._custom_tooltip.setText(new_text)
             self._custom_tooltip.adjustSize()
-            # موقعیت را دوباره محاسبه کن (اختیاری)
             icon_global = self.lbl_icon.mapToGlobal(QPoint(self.lbl_icon.width(), 0))
             self._custom_tooltip.move(icon_global.x() + 5,
                                     icon_global.y() + (self.lbl_icon.height() - self._custom_tooltip.height()) // 2)
@@ -431,6 +433,7 @@ class MiniWidget(QWidget):
         rem = engine.remaining_seconds()
         m, s = divmod(rem, 60)
         self.lbl_timer.setText(f"{m:02d}:{s:02d}")
+
         deadline_str = slot.get("deadline", "") if slot else ""
         color = "#cdd6f4"
         if deadline_str and slot and slot["type"] == "work":
@@ -442,16 +445,20 @@ class MiniWidget(QWidget):
                 pass
         self.lbl_timer.setStyleSheet(f"color: {color};")
 
+        # ──── جایگزینی مستقیم نوار پیشرفت (بدون انیمیشن) ────
         if slot and state in ("running", "paused"):
             total_sec = slot["duration"] * 60
             if total_sec > 0:
                 slot_percent = int(engine.elapsed_sec / total_sec * 100)
             else:
                 slot_percent = 0
-            self._animate_progress_bar(slot_percent)
-        else:
-            self._animate_progress_bar(0)
+            self.slot_progress_bar.setValue(slot_percent)
+            self.update()   # forces repaint
 
+        else:
+            self.slot_progress_bar.setValue(0)
+
+        # حلقه پیشرفت جلسه (با انیمیشن باقی می‌ماند)
         prog_data = engine.session_progress()
         new_ring = prog_data["percent"]
         if new_ring != self._ring_progress:
@@ -461,7 +468,9 @@ class MiniWidget(QWidget):
         self.btn_pause.setVisible(is_running)
         self.btn_pause.setText("▶" if state == "paused" else "⏸")
 
-        
+
+
+
     def _get_tooltip_text(self) -> str:
         engine = self._pw.engine
         state = engine.state
@@ -513,7 +522,7 @@ class MiniWidget(QWidget):
                 if task_info:
                     estimated = task_info.get("estimated_minutes", 0)
                     lines.append(f"📊 Total task (db): {estimated} min")
-                    
+
                 # اطلاعات تکرار
                 if total_slots > 0:
                     current_idx = engine.current_index

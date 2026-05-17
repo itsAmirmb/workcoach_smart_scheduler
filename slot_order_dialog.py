@@ -16,6 +16,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QSize, QRectF
 from PyQt5.QtGui import QColor
 
+from planner_setup_dialog import PlannerSetupDialog
+
 PRIORITY_COLORS = {1: "#a6e3a1", 2: "#89b4fa", 3: "#fab387", 4: "#f38ba8"}
 PRIORITY_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
 
@@ -229,6 +231,13 @@ class SlotOrderDialog(QDialog):
         row_pre.addWidget(self.cmb, 1)
         main.addLayout(row_pre)
 
+        # بعد از اضافه کردن cmb
+        self.btn_pref = QPushButton("⚙️")
+        self.btn_pref.setObjectName("btn_secondary")
+        self.btn_pref.setFixedWidth(100)
+        self.btn_pref.clicked.connect(self._open_preferences)
+        row_pre.addWidget(self.btn_pref)
+
         # List - drag & drop disabled
         self.lw = QListWidget()
         self.lw.setDragDropMode(QAbstractItemView.NoDragDrop)
@@ -301,6 +310,27 @@ class SlotOrderDialog(QDialog):
         self.schedule = self._rebuild(past + fw)
         self._populate()
 
+    def _open_preferences(self):
+        from planner_setup_dialog import PlannerSetupDialog
+        dlg = PlannerSetupDialog(self.engine.db, parent=self)
+        if dlg.exec_():
+            # اگر session در حالت idle یا finished است، می‌توانیم schedule را بازسازی کنیم
+            if self.engine.state in ("idle", "finished"):
+                new_schedule = self.engine.scheduler.build_schedule()
+                if new_schedule:
+                    # حفظ current_index و skipped statusها (اختیاری)
+                    # برای سادگی، کل schedule را جایگزین می‌کنیم
+                    self.schedule = _recalc_slot_of_task([copy.deepcopy(s) for s in new_schedule])
+                    self._populate()
+                    QMessageBox.information(self, "Refreshed", 
+                                            "Slot order updated with new work preferences.")
+                else:
+                    QMessageBox.warning(self, "No tasks", "No pending tasks to schedule.")
+            else:
+                QMessageBox.information(self, "Session Active", 
+                                        "Preferences saved. New schedule will apply next session.\n"
+                                        "Close and reopen this dialog to see changes.")
+                
     # ══════════════════════════════════════════════════════════════════════════
     # ▲ ▼
     # ══════════════════════════════════════════════════════════════════════════
