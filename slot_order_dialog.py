@@ -12,7 +12,7 @@ import copy, random
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QMessageBox, QListWidget, QListWidgetItem,
-    QAbstractItemView, QWidget, QComboBox,
+    QAbstractItemView, QWidget, QComboBox,QDesktopWidget
 )
 from PyQt5.QtCore import Qt, QSize, QRectF
 from PyQt5.QtGui import QColor
@@ -88,6 +88,7 @@ class SlotRowWidget(QWidget):
         super().__init__(parent)
         self.slot = slot
         self._build(slot, idx, current_idx)
+        
 
     def _build(self, slot: dict, idx: int, current_idx: int):
         layout = QHBoxLayout(self)
@@ -104,7 +105,7 @@ class SlotRowWidget(QWidget):
         num = QLabel(f"{idx+1}")
         num.setFixedWidth(22)
         num.setAlignment(Qt.AlignCenter)
-        num.setStyleSheet("color:#45475a;font-size:11px;background:transparent;")
+        num.setStyleSheet("color:#89b4fa;font-size:11px;background:transparent;")
         layout.addWidget(num)
 
         # ── icon ──────────────────────────────────────────────────────────────
@@ -173,7 +174,7 @@ class SlotRowWidget(QWidget):
             layout.addWidget(drag)
 
     def sizeHint(self) -> QSize:
-        return QSize(460, 64 if self.slot["type"] == "work" else 44)
+        return QSize(460, 54 if self.slot["type"] == "work" else 34)
 
 
 class SlotOrderDialog(QDialog):
@@ -186,11 +187,21 @@ class SlotOrderDialog(QDialog):
         self._cur         = getattr(engine, "current_index", -1)
 
         self.setWindowTitle("📋 Session Slot Order")
-        self.setMinimumSize(580, 660)
+        self.setMinimumSize(580, 600)
+        self.resize(580, 720)
+
+        screen_geom = QDesktopWidget().availableGeometry()
+        max_height = screen_geom.height() - 100   # 40 پیکسل فاصله از لبه‌ها (اختیاری)
+
+        # تنظیم اندازه اولیه: عرض همان حداقل (یا هر مقدار دلخواه)، ارتفاع حداکثر
+        self.resize(580, max_height)
+
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self.setStyleSheet(DARK)
         self._build_ui()
         self._populate()
+        self._apply_anti_fatigue()   # <-- اضافه شود
+
 
     # ══════════════════════════════════════════════════════════════════════════
     # UI
@@ -204,7 +215,7 @@ class SlotOrderDialog(QDialog):
         lbl_title = QLabel("View and reorder session slots")
         lbl_title.setObjectName("title"); lbl_title.setAlignment(Qt.AlignCenter)
         main.addWidget(lbl_title)
-
+        
         lbl_hint = QLabel(
             "🔥 Work  ·  "
             f"<span style='color:{SHORT_BREAK_COLOR}'>☕ Short break</span>  ·  "
@@ -241,6 +252,7 @@ class SlotOrderDialog(QDialog):
         """)
         self.lw.model().rowsMoved.connect(self._on_drag)
         self.lw.currentRowChanged.connect(self._update_btns)
+
         main.addWidget(self.lw)
 
         # Action buttons
@@ -260,8 +272,9 @@ class SlotOrderDialog(QDialog):
         bot = QHBoxLayout()
         btn_cancel = QPushButton("Cancel");   btn_cancel.setObjectName("btn_secondary"); btn_cancel.clicked.connect(self.reject)
         btn_reset  = QPushButton("🔄 Reset"); btn_reset.setObjectName("btn_secondary");  btn_reset.clicked.connect(self._reset)
+        btn_anti   = QPushButton("😎 Anti-fatigue"); btn_anti.setObjectName("btn_secondary");  btn_anti.clicked.connect(self._apply_anti_fatigue)
         btn_apply  = QPushButton("✅ Apply"); btn_apply.setObjectName("btn_primary");    btn_apply.clicked.connect(self._apply)
-        bot.addWidget(btn_cancel); bot.addWidget(btn_reset); bot.addStretch(); bot.addWidget(btn_apply)
+        bot.addWidget(btn_cancel); bot.addWidget(btn_reset); bot.addWidget(btn_anti); bot.addStretch(); bot.addWidget(btn_apply)
         main.addLayout(bot)
 
         self._update_btns(-1)
@@ -290,24 +303,51 @@ class SlotOrderDialog(QDialog):
             item.setSizeHint(w.sizeHint())
             self.lw.setItemWidget(item, w)
 
+    def _apply_anti_fatigue(self):
+        """Apply anti-fatigue interleaving to future work slots."""
+        past = [s for s in self.schedule if s.get("slot_index", 0) < self._cur]
+        fw   = [s for s in self.schedule
+                if s["type"] == "work" and s.get("slot_index", 0) >= self._cur]
+        fw = self._interleave(fw, 2)   # max_consecutive = 2
+        self.schedule = self._rebuild(past + fw)
+        self._populate()
+
     # ══════════════════════════════════════════════════════════════════════════
     # Drag handler
     # ══════════════════════════════════════════════════════════════════════════
 
     def _on_drag(self, parent, start, end, dest_parent, dest_row):
-        """Sync schedule after drag. Reject if destination is past zone."""
-        if dest_row <= self._cur:
-            self._populate(); return
+        """Reorder schedule based on drag & drop, preserving scroll position."""
+        # ذخیره موقعیت اسکرول
+        scroll_value = self.lw.verticalScrollBar().value()
 
-        # Rebuild schedule from list widget order
-        new_work_order = []
+        # اگر مقصد در محدوده گذشته یا انتهای غیرمنطقی است، دوباره جمع کن
+        if dest_row < self._cur or dest_row >= self.lw.count() + 1:
+            # در این موارد، تغییر را نادیده بگیر و لیست را بازسازی کن (بدون تغییر)
+            self._populate()
+            self.lw.verticalScrollBar().setValue(scroll_value)
+            return
+
+        # استخراج ترتیب جدید از وضعیت فعلی لیست
+        new_schedule = []
         for i in range(self.lw.count()):
             w = self.lw.itemWidget(self.lw.item(i))
-            if w and w.slot["type"] == "work":
-                new_work_order.append(copy.deepcopy(w.slot))
+            if w:
+                new_schedule.append(w.slot)
 
-        self.schedule = self._rebuild(new_work_order)
+        # بروزرسانی schedule
+        self.schedule = new_schedule
+
+        # بازنویسی slot_index و slot_of_task
+        for idx, s in enumerate(self.schedule):
+            s["slot_index"] = idx
+        self.schedule = _recalc_slot_of_task(self.schedule)
+
+        # بازسازی نمایش
         self._populate()
+
+        # بازیابی اسکرول
+        self.lw.verticalScrollBar().setValue(scroll_value)
 
     # ══════════════════════════════════════════════════════════════════════════
     # ▲ ▼
