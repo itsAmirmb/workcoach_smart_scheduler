@@ -8,25 +8,87 @@ from db_manager import DatabaseManager
 from timer_engine import TimerEngine
 
 
+class ExpandButton(QWidget):
+    """دکمه شناور Expand که بیرون از ویجت اصلی ظاهر می‌شود"""
+    def __init__(self, parent_mini: 'MiniWidget'):
+        super().__init__()
+        self._mini = parent_mini
+        self.setWindowFlags(
+            Qt.FramelessWindowHint |
+            Qt.Tool |
+            Qt.WindowStaysOnTopHint |
+            Qt.NoDropShadowWindowHint
+        )
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFixedSize(24, 24)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.btn = QPushButton("⊞", self)
+        self.btn.setObjectName("mini_expand_slide")
+        self.btn.setFixedSize(24, 24)
+        self.btn.clicked.connect(self._mini._expand)
+        self.btn.setStyleSheet("""
+            QPushButton#mini_expand_slide {
+                background: #1e1e2e;
+                color: #89b4fa;
+                border: 1px solid #45475a;
+                border-radius: 12px;
+                font-size: 14px;
+            }
+            QPushButton#mini_expand_slide:hover {
+                background: #313244;
+                color: #cdd6f4;
+            }
+        """)
+        self.hide()
+
+    def enterEvent(self, event):
+        self._mini._hover_btn = True
+        self._mini._hover_timer.stop()
+        # اگر انیمیشن مخفی شدن در حال اجراست، آن را متوقف کن
+        if self._mini._hide_anim and self._mini._hide_anim.state() == QPropertyAnimation.Running:
+            self._mini._hide_anim.stop()
+        self._mini._show_expand_button()
+
+    def leaveEvent(self, event):
+        self._mini._hover_btn = False
+        if not self._mini._hover_mini:
+            self._mini._hover_timer.start(300)
+
+
 class MiniWidget(QWidget):
     def __init__(self, parent_widget: "DesktopWidget"):
         super().__init__()
         self._pw = parent_widget
         self._drag_pos = QPoint()
         self._ring_progress = 0
-        self._ring_animation = None   # برای حلقه بیرونی
-        self._progress_animation = None # برای نوار داخلی
+        self._ring_animation = None
+        self._progress_animation = None
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.timeout.connect(self._hide_expand_button)
+        self._hover_mini = False
+        self._hover_btn = False
+        self._expand_anim = None
+        self._hide_anim = None
+
+        # اضافه شده برای hover ویجت
+        self._widget_hovered = False
+        self._hover_pen_width = 0.0          # ضخامت حلقه هاور (برای انیمیشن)
+        self._hover_animation = None
 
         self._setup_window()
         self._setup_ui()
         self._sync()
 
+        self.expand_btn = ExpandButton(self)
+
+    # ──────────────── انیمیشن حلقه (بدون تغییر) ────────────────
     def _animate_ring(self, target_percent: int):
-        """Smoothly animate outer ring to target percentage."""
         if self._ring_animation and self._ring_animation.state() == QVariantAnimation.Running:
             self._ring_animation.stop()
-        self._ring_animation = QVariantAnimation()
-        self._ring_animation.setDuration(300)               # 300 میلی‌ثانیه
+        self._ring_animation = QVariantAnimation(self)
+        self._ring_animation.setDuration(300)
         self._ring_animation.setStartValue(self._ring_progress)
         self._ring_animation.setEndValue(target_percent)
         self._ring_animation.setEasingCurve(QEasingCurve.OutCubic)
@@ -35,19 +97,20 @@ class MiniWidget(QWidget):
 
     def _on_ring_value_changed(self, value):
         self._ring_progress = int(value)
-        self.update()   # باعث بازکشیدن حلقه می‌شود
+        self.update()
 
+    # ──────────────── انیمیشن نوار پیشرفت (بدون تغییر) ────────────────
     def _animate_progress_bar(self, target_value: int):
-        """Smoothly animate inner QProgressBar value."""
         if self._progress_animation and self._progress_animation.state() == QPropertyAnimation.Running:
             self._progress_animation.stop()
-        self._progress_animation = QPropertyAnimation(self.slot_progress_bar, b"value")
+        self._progress_animation = QPropertyAnimation(self.slot_progress_bar, b"value", self)
         self._progress_animation.setDuration(250)
         self._progress_animation.setStartValue(self.slot_progress_bar.value())
         self._progress_animation.setEndValue(target_value)
         self._progress_animation.setEasingCurve(QEasingCurve.OutQuad)
         self._progress_animation.start()
 
+    # ──────────────── تنظیم پنجره ────────────────
     def _setup_window(self):
         cfg = self._pw.db.get_config()
         flags = Qt.FramelessWindowHint | Qt.Tool
@@ -57,22 +120,22 @@ class MiniWidget(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
         self.setWindowOpacity(cfg.get("widget_opacity", 0.92))
-        self.setFixedSize(92, 92)   # دایره با قطر ۹۲ پیکسل
+        self.setFixedSize(120, 120)
+        self.setMouseTracking(True)
 
+    # ──────────────── رابط کاربری ────────────────
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(4)
         layout.setAlignment(Qt.AlignCenter)
 
-        # آیکون
         self.lbl_icon = QLabel("⚡")
         self.lbl_icon.setAlignment(Qt.AlignCenter)
-        self.lbl_icon.setFixedSize(28, 28)
-        self.lbl_icon.setStyleSheet("font-size: 20px; background: transparent;")
+        self.lbl_icon.setFixedSize(32, 32)
+        self.lbl_icon.setStyleSheet("font-size: 24px; background: transparent;")
         layout.addWidget(self.lbl_icon, alignment=Qt.AlignCenter)
 
-        # نمایشگر تایمر
         self.lbl_timer = QLabel("--:--")
         self.lbl_timer.setAlignment(Qt.AlignCenter)
         font = QFont("Segoe UI", 14, QFont.Bold)
@@ -80,7 +143,6 @@ class MiniWidget(QWidget):
         self.lbl_timer.setStyleSheet("color: #cdd6f4; background: transparent;")
         layout.addWidget(self.lbl_timer, alignment=Qt.AlignCenter)
 
-        # نوار پیشرفت اسلات جاری (افقی)
         self.slot_progress_bar = QProgressBar()
         self.slot_progress_bar.setRange(0, 100)
         self.slot_progress_bar.setValue(0)
@@ -98,89 +160,209 @@ class MiniWidget(QWidget):
         """)
         layout.addWidget(self.slot_progress_bar, alignment=Qt.AlignCenter)
 
-        # دکمه‌ها: مکث و گسترش
-        btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(6)
-        btn_layout.setContentsMargins(0, 2, 0, 0)
-
+        # دکمه Pause (که نقش Stop/Start مجدد را در این ویجت دارد)
+        pause_layout = QHBoxLayout()
+        pause_layout.addStretch()
         self.btn_pause = QPushButton("⏸")
-        self.btn_pause.setFixedSize(24, 24)
+        self.btn_pause.setFixedSize(28, 28)
         self.btn_pause.setObjectName("mini_ctrl")
         self.btn_pause.clicked.connect(self._pw._on_pause_resume)
         self.btn_pause.setVisible(False)
-        btn_layout.addWidget(self.btn_pause)
-
-        self.btn_expand = QPushButton("⊞")
-        self.btn_expand.setFixedSize(24, 24)
-        self.btn_expand.setObjectName("mini_expand")
-        self.btn_expand.setToolTip("Expand")
-        self.btn_expand.clicked.connect(self._expand)
-        btn_layout.addWidget(self.btn_expand)
-
-        layout.addLayout(btn_layout)
+        pause_layout.addWidget(self.btn_pause)
+        pause_layout.addStretch()
+        layout.addLayout(pause_layout)
 
         self._apply_style()
 
     def _apply_style(self):
+        # حذف افکت hover از دکمه مکث (طبق درخواست: غیرفعال کردن hover دکمه استاپ و استارت مجدد)
         self.setStyleSheet("""
             QPushButton#mini_ctrl {
                 background: #313244;
                 color: #cdd6f4;
                 border: none;
-                border-radius: 12px;
-                font-size: 12px;
-            }
-            QPushButton#mini_ctrl:hover { background: #45475a; }
-            QPushButton#mini_expand {
-                background: transparent;
-                color: #6c7086;
-                border: none;
-                border-radius: 12px;
+                border-radius: 14px;
                 font-size: 14px;
             }
-            QPushButton#mini_expand:hover { color: #89b4fa; }
+            /* hover حذف شد */
         """)
 
-    # ── Sync ──────────────────────────────────────────────────────────────
+    # ──────────────── رویدادهای موس ────────────────
+     # ──────────────── رویدادهای موس برای هاور ویجت ────────────────
+    def enterEvent(self, event):
+        # هاور روی خود ویجت
+        if not self._widget_hovered:
+            self._widget_hovered = True
+            self._start_hover_animation(True)   # بزرگ‌تر شدن حلقه
 
+        # رفتار قبلی برای نمایش دکمه Expand
+        self._hover_mini = True
+        self._hover_timer.stop()
+        if self._hide_anim and self._hide_anim.state() == QPropertyAnimation.Running:
+            self._hide_anim.stop()
+        self._show_expand_button()
+
+    def leaveEvent(self, event):
+        # خروج ماوس از ویجت
+        if self._widget_hovered:
+            self._widget_hovered = False
+            self._start_hover_animation(False)  # جمع شدن حلقه
+
+        self._hover_mini = False
+        if not self._hover_btn:
+            self._hover_timer.start(300)
+
+     # انیمیشن حلقه هاور روی خود ویجت
+    def _start_hover_animation(self, hover_in: bool):
+        if self._hover_animation and self._hover_animation.state() == QVariantAnimation.Running:
+            self._hover_animation.stop()
+        self._hover_animation = QVariantAnimation(self)
+        self._hover_animation.setDuration(180)
+        self._hover_animation.setEasingCurve(QEasingCurve.OutCubic)
+        start = self._hover_pen_width
+        end = 4.0 if hover_in else 0.0
+        self._hover_animation.setStartValue(start)
+        self._hover_animation.setEndValue(end)
+        self._hover_animation.valueChanged.connect(self._on_hover_width_changed)
+        self._hover_animation.start()
+
+    def _on_hover_width_changed(self, value):
+        self._hover_pen_width = value
+        self.update()   # باعث بازکشی و رسم حلقه با ضخامت جدید می‌شود
+
+
+    # ──────────────── موقعیت دکمه expand ────────────────
+    def _update_expand_position(self):
+        if self.expand_btn.isVisible():
+            # اگر انیمیشن مخفی‌سازی در حال اجراست، موقعیت را به‌روز نکن (جلوگیری از پرش)
+            if self._hide_anim and self._hide_anim.state() == QPropertyAnimation.Running:
+                return
+            target_x = self.pos().x() + self.width() + 4
+            target_y = self.pos().y() + (self.height() - self.expand_btn.height()) // 2
+            self.expand_btn.move(target_x, target_y)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._update_expand_position()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._update_expand_position()
+
+    # ──────────────── نمایش / مخفی کردن دکمه با انیمیشن ────────────────
+    def _show_expand_button(self):
+        # متوقف کردن انیمیشن قبلی نمایش و مخفی‌سازی
+        if self._expand_anim and self._expand_anim.state() == QPropertyAnimation.Running:
+            self._expand_anim.stop()
+        if self._hide_anim and self._hide_anim.state() == QPropertyAnimation.Running:
+            self._hide_anim.stop()
+
+        if not self.expand_btn.isVisible():
+            start_x = self.pos().x() + self.width() + self.expand_btn.width()  # کاملاً بیرون
+            start_y = self.pos().y() + (self.height() - self.expand_btn.height()) // 2
+            self.expand_btn.move(start_x, start_y)
+            self.expand_btn.show()
+
+        end_x = self.pos().x() + self.width() + 4
+        end_y = self.pos().y() + (self.height() - self.expand_btn.height()) // 2
+
+        self._expand_anim = QPropertyAnimation(self.expand_btn, b"pos")
+        self._expand_anim.setDuration(150)
+        self._expand_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._expand_anim.setEndValue(QPoint(end_x, end_y))
+        self._expand_anim.start()
+
+    def _hide_expand_button(self):
+        if not self.expand_btn.isVisible():
+            return
+        # متوقف کردن انیمیشن قبلی
+        if self._hide_anim and self._hide_anim.state() == QPropertyAnimation.Running:
+            self._hide_anim.stop()
+        if self._expand_anim and self._expand_anim.state() == QPropertyAnimation.Running:
+            self._expand_anim.stop()
+
+        start_pos = self.expand_btn.pos()
+        end_x = self.pos().x() + self.width() + self.expand_btn.width()  # خارج از دید
+        self._hide_anim = QPropertyAnimation(self.expand_btn, b"pos")
+        self._hide_anim.setDuration(120)
+        self._hide_anim.setEasingCurve(QEasingCurve.InCubic)
+        self._hide_anim.setEndValue(QPoint(end_x, start_pos.y()))
+        # فقط یکبار اتصال سیگنال finished
+        self._hide_anim.finished.connect(self._on_hide_finished)
+        self._hide_anim.start()
+
+    def _on_hide_finished(self):
+        self.expand_btn.hide()
+        #断开连接以避免多次调用
+        if self._hide_anim:
+            self._hide_anim.finished.disconnect(self._on_hide_finished)
+
+    # ──────────────── درگ و کلیک ────────────────
+    def mousePressEvent(self, e):
+        engine = self._pw.engine
+        state = engine.state
+        if state == "idle":
+            self._pw._on_start()
+            return
+        elif state == "waiting":
+            self._pw._on_confirm()
+            return
+        if e.button() == Qt.LeftButton:
+            self._drag_pos = e.globalPos() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() == Qt.LeftButton and self._drag_pos is not None:
+            self.move(e.globalPos() - self._drag_pos)
+
+    def mouseReleaseEvent(self, e):
+        if self._drag_pos is not None:
+            self._pw.db.update_config(mini_widget_position=[self.pos().x(), self.pos().y()])
+            self._drag_pos = None
+
+    # ──────────────── همگام‌سازی داده‌ها ────────────────
     def _sync(self):
         engine = self._pw.engine
         state = engine.state
         slot = engine.current_slot
 
-        # آیکون
-        icons = {"work": "🔥", "short_break": "☕", "long_break": "🌿",
-                 "waiting": "⏸", "idle": "⚡", "finished": "✅"}
+        if state == "idle":
+            self.lbl_icon.setText("▶")
+            self.lbl_timer.setText("Start")
+            self.lbl_timer.setStyleSheet("color: #a6e3a1;")
+            self.slot_progress_bar.setValue(0)
+            self.btn_pause.setVisible(False)
+            self.update()
+            return
+
         if state == "waiting":
-            self.lbl_icon.setText("⏸")
-        elif slot:
+            self.lbl_icon.setText("✓")
+            self.lbl_timer.setText("Ready")
+            self.lbl_timer.setStyleSheet("color: #fab387;")
+            self.slot_progress_bar.setValue(0)
+            self.btn_pause.setVisible(False)
+            self.update()
+            return
+
+        icons = {"work": "🔥", "short_break": "☕", "long_break": "🌿"}
+        if slot:
             self.lbl_icon.setText(icons.get(slot["type"], "⚡"))
         else:
-            self.lbl_icon.setText(icons.get(state, "⚡"))
+            self.lbl_icon.setText("⚡")
 
-        # متن تایمر
-        if state in ("idle", "finished"):
-            self.lbl_timer.setText("--:--")
-            self.lbl_timer.setStyleSheet("color: #6c7086;")
-        elif state == "waiting":
-            self.lbl_timer.setText("⏳")
-            self.lbl_timer.setStyleSheet("color: #f9e2af;")
-        else:
-            rem = engine.remaining_seconds()
-            m, s = divmod(rem, 60)
-            self.lbl_timer.setText(f"{m:02d}:{s:02d}")
-            deadline_str = slot.get("deadline", "") if slot else ""
-            color = "#cdd6f4"
-            if deadline_str and slot and slot["type"] == "work":
-                try:
-                    from datetime import datetime, date
-                    if datetime.fromisoformat(deadline_str).date() == date.today():
-                        color = "#f38ba8"
-                except Exception:
-                    pass
-            self.lbl_timer.setStyleSheet(f"color: {color};")
+        rem = engine.remaining_seconds()
+        m, s = divmod(rem, 60)
+        self.lbl_timer.setText(f"{m:02d}:{s:02d}")
+        deadline_str = slot.get("deadline", "") if slot else ""
+        color = "#cdd6f4"
+        if deadline_str and slot and slot["type"] == "work":
+            try:
+                from datetime import datetime, date
+                if datetime.fromisoformat(deadline_str).date() == date.today():
+                    color = "#f38ba8"
+            except Exception:
+                pass
+        self.lbl_timer.setStyleSheet(f"color: {color};")
 
-        # نوار داخلی (پیشرفت اسلات فعلی)
         if slot and state in ("running", "paused"):
             total_sec = slot["duration"] * 60
             if total_sec > 0:
@@ -191,74 +373,80 @@ class MiniWidget(QWidget):
         else:
             self._animate_progress_bar(0)
 
-        # حلقه بیرونی (پیشرفت کل جلسه)
         prog_data = engine.session_progress()
         new_ring = prog_data["percent"]
         if new_ring != self._ring_progress:
             self._animate_ring(new_ring)
 
-        # وضعیت دکمه مکث
-        if state == "paused":
-            self.btn_pause.setText("▶")
-        elif state == "running":
-            self.btn_pause.setText("⏸")
-
-    def _sync_state(self, state: str):
         is_running = state in ("running", "paused")
         self.btn_pause.setVisible(is_running)
         self.btn_pause.setText("▶" if state == "paused" else "⏸")
 
+    def _sync_state(self, state: str):
+        self._sync()
+
     def _expand(self):
+        self.expand_btn.hide()
         self.hide()
         self._pw.move(self.pos().x(), self.pos().y())
         self._pw.show()
         self._pw.raise_()
 
-    # ── Paint ─────────────────────────────────────────────────────────────
-
+    # ──────────────── paintEvent با اضافه شدن حلقه هاور ────────────────
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-
         rect = self.rect()
         cfg = self._pw.db.get_config()
         alpha = 210 if cfg.get("widget_transparent_bg", True) else 255
         bg_color = QColor(30, 30, 46, alpha)
 
-        # 1. پس‌زمینه دایره‌ای
+        # پس‌زمینه دایره‌ای
         p.setBrush(bg_color)
         p.setPen(Qt.NoPen)
         p.drawEllipse(rect)
 
-        # 2. حاشیه نازک دور دایره
+        # حاشیه ثابت (مشکی روشن)
         p.setPen(QPen(QColor(69, 71, 90, 180), 1))
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(rect.adjusted(1, 1, -1, -1))
 
-        # 3. حلقه بیرونی (پیشرفت کل جلسه) – دقیقاً دور لبه‌ها
-        if self._ring_progress > 0:
-            angle = int(360 * self._ring_progress / 100.0)
-            start_angle = -90 * 16      # شروع از بالا (ساعت ۱۲)
-            span_angle = -angle * 16    # جهت عقربه‌های ساعت
+        # حلقه اصلی (پیشرفت جلسه یا وضعیت idle/waiting)
+        engine = self._pw.engine
+        state = engine.state
+
+        if state == "idle":
             pen = QPen(QColor(166, 227, 161, 220), 4)
             pen.setCapStyle(Qt.RoundCap)
             p.setPen(pen)
-            # حلقه با فاصله ۲ پیکسل از لبه داخلی
             ring_rect = rect.adjusted(4, 4, -4, -4)
-            p.drawArc(ring_rect, start_angle, span_angle)
+            p.drawEllipse(ring_rect)
+        elif state == "waiting":
+            pen = QPen(QColor(250, 179, 135, 220), 4)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            ring_rect = rect.adjusted(4, 4, -4, -4)
+            p.drawEllipse(ring_rect)
+        else:
+            if self._ring_progress > 0:
+                angle = int(360 * self._ring_progress / 100.0)
+                start_angle = -90 * 16
+                span_angle = -angle * 16
+                pen = QPen(QColor(166, 227, 161, 220), 4)
+                pen.setCapStyle(Qt.RoundCap)
+                p.setPen(pen)
+                ring_rect = rect.adjusted(4, 4, -4, -4)
+                p.drawArc(ring_rect, start_angle, span_angle)
 
-    # ── Drag and close ────────────────────────────────────────────────────
-
-    def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton:
-            self._drag_pos = e.globalPos() - self.frameGeometry().topLeft()
-
-    def mouseMoveEvent(self, e):
-        if e.buttons() == Qt.LeftButton:
-            self.move(e.globalPos() - self._drag_pos)
-
-    def mouseReleaseEvent(self, e):
-        self._pw.db.update_config(mini_widget_position=[self.pos().x(), self.pos().y()])
+        # اضافه شده: حلقه هاور (در صورت hover بودن و ضخامت > 0)
+        if self._hover_pen_width > 0.0:
+            pen = QPen(QColor(137, 180, 250, 180), self._hover_pen_width)  # رنگ آبی ملایم
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            # حلقه را کمی بیرون‌تر از حلقه اصلی رسم می‌کنیم
+            margin = int(2 + self._hover_pen_width / 2)
+            hover_rect = rect.adjusted(margin, margin, -margin, -margin)
+            p.drawEllipse(hover_rect)
 
     def closeEvent(self, e):
         e.ignore()
