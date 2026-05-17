@@ -7,11 +7,17 @@ from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QFont, QBrush
 from db_manager import DatabaseManager
 from timer_engine import TimerEngine
 
+DRAG_THRESHOLD = 5              # آستانه حرکت (پیکسل)
+
 
 class ExpandButton(QWidget):
     """دکمه شناور Expand که بیرون از ویجت اصلی ظاهر می‌شود"""
     def __init__(self, parent_mini: 'MiniWidget'):
         super().__init__()
+        self._press_pos = None          # موقعیت کلیک اولیه
+        self._pending_action = None     # نوع اکشن معلق ('idle' یا 'waiting')
+        self._drag_started = False      # نشان‌دهنده شروع درگ
+
         self._mini = parent_mini
         self.setWindowFlags(
             Qt.FramelessWindowHint |
@@ -299,25 +305,46 @@ class MiniWidget(QWidget):
 
     # ──────────────── درگ و کلیک ────────────────
     def mousePressEvent(self, e):
-        engine = self._pw.engine
-        state = engine.state
-        if state == "idle":
-            self._pw._on_start()
-            return
-        elif state == "waiting":
-            self._pw._on_confirm()
-            return
         if e.button() == Qt.LeftButton:
-            self._drag_pos = e.globalPos() - self.frameGeometry().topLeft()
+            self._press_pos = e.globalPos()
+            engine = self._pw.engine
+            state = engine.state
+            if state in ("idle", "waiting"):
+                self._pending_action = state
+            else:
+                self._pending_action = None
+            self._drag_started = False
 
     def mouseMoveEvent(self, e):
-        if e.buttons() == Qt.LeftButton and self._drag_pos is not None:
-            self.move(e.globalPos() - self._drag_pos)
+        if e.buttons() == Qt.LeftButton and self._press_pos is not None:
+            if not self._drag_started:
+                # محاسبه فاصله از نقطه شروع کلیک
+                delta = (e.globalPos() - self._press_pos).manhattanLength()
+                if delta > DRAG_THRESHOLD:
+                    # شروع درگ: لغو هر اکشن معلق
+                    self._pending_action = None
+                    self._drag_started = True
+                    # محاسبه offset برای درگ (فاصله کلیک تا گوشه ویجت)
+                    self._drag_pos = self._press_pos - self.frameGeometry().topLeft()
+            if self._drag_started:
+                # حرکت ویجت
+                self.move(e.globalPos() - self._drag_pos)
 
     def mouseReleaseEvent(self, e):
-        if self._drag_pos is not None:
-            self._pw.db.update_config(mini_widget_position=[self.pos().x(), self.pos().y()])
-            self._drag_pos = None
+        if e.button() == Qt.LeftButton:
+            if self._drag_started:
+                # درگ به پایان رسید: ذخیره موقعیت جدید
+                self._pw.db.update_config(mini_widget_position=[self.pos().x(), self.pos().y()])
+                self._drag_started = False
+                self._drag_pos = None
+            elif self._pending_action is not None:
+                # کلیک ساده بدون درگ: اجرای اکشن مربوطه
+                if self._pending_action == "idle":
+                    self._pw._on_start()
+                elif self._pending_action == "waiting":
+                    self._pw._on_confirm()
+                self._pending_action = None
+            self._press_pos = None
 
     # ──────────────── همگام‌سازی داده‌ها ────────────────
     def _sync(self):
