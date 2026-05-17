@@ -62,37 +62,22 @@ def _fmt_dur(sec: int) -> str:
 
 
 class PauseReasonDialog(QDialog):
-    """
-    پنجره‌ای که بعد از Resume باز میشه اگه pause طولانی‌تر از threshold بود.
-
-    Usage (در _on_pause_resume بعد از engine.resume()):
-        dur_sec = engine.last_pause_duration_sec
-        if should_ask_pause_reason(dur_sec, db):
-            dlg = PauseReasonDialog(
-                pause_duration_sec = dur_sec,
-                pause_started_at   = engine.last_pause_started_at,
-                slot_type          = engine.current_slot["type"] if engine.current_slot else "work",
-                session_id         = engine.session_id,
-                logger             = db.event_logger,
-                parent             = widget,
-            )
-            dlg.exec_()
-    """
-
     def __init__(self, pause_duration_sec: int, pause_started_at: str,
-                 slot_type: str, session_id: str, logger, parent=None):
+                 slot_type: str, session_id: str, parent=None):   # logger حذف شد
         super().__init__(parent)
         self.pause_duration_sec = pause_duration_sec
         self.pause_started_at   = pause_started_at
         self.slot_type          = slot_type
         self.session_id         = session_id
-        self.logger             = logger
-
+        
+        # مقادیر انتخاب‌شده
+        self.selected_category = None
+        self.selected_notes = ""
+        
         self.setWindowTitle("Quick pause log")
         self.setMinimumWidth(380)
         self.setMaximumWidth(420)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Tool)
-        
         self.setStyleSheet(STYLE)
         self._build()
 
@@ -154,15 +139,11 @@ class PauseReasonDialog(QDialog):
             notes = dlg.textValue().strip()
             self._save("other", notes)
 
+    
     def _save(self, category: str, notes: str):
-        self.logger.log_pause_reason(
-            session_id         = self.session_id,
-            category           = category,
-            notes              = notes,
-            pause_duration_sec = self.pause_duration_sec,
-            pause_started_at   = self.pause_started_at,
-            slot_type          = self.slot_type,
-        )
+        # فقط ذخیره کن، لاگ نکن
+        self.selected_category = category
+        self.selected_notes = notes
         self.accept()
 
 

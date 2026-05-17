@@ -159,6 +159,21 @@ class TimerEngine:
         self.state = "idle"
 
     # ── Properties ────────────────────────────────────────────────────────────
+    # در کلاس TimerEngine، بعد از __init__
+
+    @property
+    def pause_started_at(self) -> str | None:
+        """زمان شروع pause جاری (ISO) یا None اگر در pause نباشیم"""
+        if self._pause_start:
+            return self._pause_start.isoformat(timespec="milliseconds")
+        return None
+
+    @property
+    def current_pause_duration_sec(self) -> int:
+        """مدت pause تا همین لحظه (بدون قطع کردن pause)"""
+        if self._pause_start:
+            return int((datetime.now() - self._pause_start).total_seconds())
+        return 0
 
     @property
     def current_slot(self):

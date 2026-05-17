@@ -24,45 +24,50 @@ class RewardPlayer:
         """در شروع سشن جدید صدا بزن تا تکرار ریست بشه."""
         self._session_played.clear()
 
-    def play(self, folder: str) -> Optional[str]:
+    def pick(self, folder: str) -> Optional[str]:
         """
-        یه ویدیو رندوم از پوشه پخش می‌کنه.
-        Returns: نام فایل پخش‌شده یا None اگه نشد.
+        یه ویدیو رندوم انتخاب می‌کنه ولی پخش نمی‌کنه.
+        Returns: مسیر کامل فایل یا None
         """
         if not folder:
             return None
-
         folder_path = Path(folder)
         if not folder_path.exists() or not folder_path.is_dir():
             return None
 
-        # همه ویدیوهای پوشه
         all_videos = [
             f for f in folder_path.iterdir()
             if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS
         ]
+
         if not all_videos:
             return None
 
-        # حذف فیلم‌هایی که در این سشن پخش شدن
         unplayed = [v for v in all_videos if v not in self._session_played]
-
-        # اگه همه پخش شدن، playlist رو ریست کن
         if not unplayed:
             self._session_played.clear()
             unplayed = all_videos
 
         chosen = random.choice(unplayed)
         self._session_played.append(chosen)
+        return str(chosen)
 
+    def play_specific(self, path: str) -> bool:
+        """یه فایل مشخص رو پخش می‌کنه."""
         try:
-            # پخش با default player ویندوز — non-blocking
             subprocess.Popen(
-                ["cmd", "/c", "start", "", str(chosen)],
+                ["cmd", "/c", "start", "", path],
                 shell=False,
                 creationflags=subprocess.CREATE_NO_WINDOW
             )
-            return chosen.name
+            return True
         except Exception as e:
-            print(f"[RewardPlayer] Failed to play {chosen}: {e}")
-            return None
+            print(f"[RewardPlayer] Failed to play {path}: {e}")
+            return False
+
+    def play(self, folder: str) -> Optional[str]:
+        """انتخاب و پخش یکجا — برای backward compat."""
+        chosen = self.pick(folder)
+        if chosen:
+            self.play_specific(chosen)
+        return chosen

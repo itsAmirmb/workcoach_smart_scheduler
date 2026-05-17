@@ -69,6 +69,8 @@ class DesktopWidget(QWidget):
 
         self._reward = RewardPlayer()
 
+        self._pending_reward: str | None = None
+
 
         # ── 2. Alarm fields ───────────────────────────────────────────────────
         self._alarm_timer  = QTimer()
@@ -226,9 +228,16 @@ class DesktopWidget(QWidget):
         self.btn_confirm.setObjectName("btn_confirm")
         self.btn_confirm.clicked.connect(self._on_confirm)
         self.btn_confirm.setVisible(False)
-        
+
+        self.btn_reward = QPushButton("🎁")
+        self.btn_reward.setObjectName("btn_reward")
+        self.btn_reward.setFixedWidth(40)
+        self.btn_reward.setToolTip("🎬 Watch your reward video!")
+        self.btn_reward.setVisible(False)
+        self.btn_reward.clicked.connect(self._on_reward_click)
 
         btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_confirm)
+        btn_row.addWidget(self.btn_reward)   # ← اضافه کن
         btn_row.addWidget(self.btn_pause)
         btn_row.addWidget(self.btn_skip); btn_row.addWidget(self.btn_stop)
         layout.addLayout(btn_row)
@@ -236,6 +245,7 @@ class DesktopWidget(QWidget):
     def _refresh_ui(self):
         slot  = self.engine.current_slot
         state = self.engine.state
+
 
         if state == "idle" or slot is None:
             self.lbl_slot_type.setText("Ready?")
@@ -262,6 +272,23 @@ class DesktopWidget(QWidget):
         else:
             self.lbl_slot_type.setText("🌿 Long Break")
             self.lbl_task.setText("Stand up, walk around, drink water"); self.lbl_priority.setText("")
+            slot = self.engine.current_slot
+            if slot and self.engine.state == "running":
+                cfg = self.db.get_config()
+                folder = cfg.get("reward_folder", "")
+                if cfg.get("reward_on_long_break", True) and folder:
+                    if self._pending_reward is None:
+                        chosen = self._reward.pick(folder)
+                        if chosen:
+                            self._pending_reward = chosen
+                            self.btn_reward.setVisible(True)
+                else:
+                    self.btn_reward.setVisible(False)
+                    self._pending_reward = None
+        if not slot["type"] == "long_break":
+            # اگر اسلت long break نیست و دکمه نمایان است، آن را مخفی کن
+            self.btn_reward.setVisible(False)
+            self._pending_reward = None
 
         rem  = self.engine.remaining_seconds(); m, s = divmod(rem, 60)
         self.lbl_timer.setText(f"{m:02d}:{s:02d}")
@@ -295,6 +322,13 @@ class DesktopWidget(QWidget):
         if hasattr(self, "_mini") and self._mini.isVisible():
             self._mini._sync()
 
+    def _on_reward_click(self):
+        """کلیک روی 🎁 — فیلم رو پخش می‌کنه."""
+        if self._pending_reward:
+            self._reward.play_specific(self._pending_reward)
+            
+        self.btn_reward.setVisible(False)
+
     def _show_review(self):
         from session_review import SessionReviewDialog
         dlg = SessionReviewDialog(
@@ -308,15 +342,17 @@ class DesktopWidget(QWidget):
         self._refresh_ui()
 
     def _apply_state(self, state: str):
-        is_idle    = state in ("idle","finished")
+        is_idle    = state in ("idle", "finished")
         is_waiting = state == "waiting"
-        is_running = state in ("running","paused")
+        is_running = state in ("running", "paused")
+
         self.btn_start.setVisible(is_idle)
         self.btn_confirm.setVisible(is_waiting)
         self.btn_pause.setVisible(is_running)
         self.btn_skip.setVisible(is_running or is_waiting)
         self.btn_stop.setVisible(is_running or is_waiting)
         self.btn_pause.setText("▶" if state == "paused" else "⏸")
+
         if is_idle or is_running:
             self._alarm_active = False
             self._alarm_timer.stop()
@@ -364,29 +400,43 @@ class DesktopWidget(QWidget):
         elif self.engine.state == "paused":
             from pause_reason_dialog import PauseReasonDialog, should_ask_pause_reason
 
-            # ── همه مقادیر رو قبل از resume ذخیره کن ────────────────────────
-            dur_sec          = self.engine.last_pause_duration_sec
-            pause_started_at = self.engine.last_pause_started_at
-            session_id       = self.engine.session_id
-            slot             = self.engine.current_slot
-            slot_type        = slot["type"] if slot else "work"
-            needs_reason     = session_id and should_ask_pause_reason(dur_sec, self.db)
+            # دریافت اطلاعات pause جاری (قبل از resume)
+            dur_sec = self.engine.current_pause_duration_sec
+            pause_start = self.engine.pause_started_at
+            need_reason = (self.engine.session_id and pause_start and 
+                        should_ask_pause_reason(dur_sec, self.db))
 
-            # ── اگه dialog لازمه، اول نشونش بده — تایمر هنوز pause ────────────
-            if needs_reason:
+            selected_category = None
+            selected_notes = ""
+
+            if need_reason:
+                slot = self.engine.current_slot
+                slot_type = slot["type"] if slot else "work"
                 dlg = PauseReasonDialog(
-                    pause_duration_sec = dur_sec,
-                    pause_started_at   = pause_started_at,
-                    slot_type          = slot_type,
-                    session_id         = session_id,
-                    logger             = self.db.event_logger,
-                    parent             = self,
+                    pause_duration_sec=dur_sec,
+                    pause_started_at=pause_start,
+                    slot_type=slot_type,
+                    session_id=self.engine.session_id,
+                    parent=self,
                 )
                 dlg.exec_()
+                selected_category = dlg.selected_category
+                selected_notes = dlg.selected_notes
 
-            # ── بعد از بسته شدن dialog (یا اگه dialog نبود) → resume ──────────
+            # حالا resume کن (تایمر شروع می‌شود، last_pause_* مقدار می‌گیرد)
             self.engine.resume()
-        self._apply_state("running")
+            self._apply_state("running")
+
+            # اگر دلیلی انتخاب شده بود، بعد از resume لاگ کن
+            if selected_category:
+                self.db.event_logger.log_pause_reason(
+                    session_id=self.engine.session_id,
+                    category=selected_category,
+                    notes=selected_notes,
+                    pause_duration_sec=self.engine.last_pause_duration_sec,
+                    pause_started_at=self.engine.last_pause_started_at,
+                    slot_type=slot_type,
+                )
             
 
             
@@ -408,13 +458,7 @@ class DesktopWidget(QWidget):
         self._alarm_timer.start(1000)
         self._snd.start_alarm()
         self._apply_state("waiting")
-
-            # ── جایزه Long Break ─────────────────────────────────────────────────
-        if break_type == "long_break":
-            cfg    = self.db.get_config()
-            folder = cfg.get("reward_folder", "")
-            if cfg.get("reward_on_long_break", True) and folder:
-                self._reward.play(folder)
+        # reward دیگه اینجا نیست — به _apply_state منتقل شد
 
     def _on_confirm(self):
         self._alarm_active = False
@@ -422,6 +466,8 @@ class DesktopWidget(QWidget):
         self._snd.stop_alarm()
         self._alarm_secs = 0
         self.btn_confirm.setText("\u25b6 I'm Ready!")
+        self.btn_reward.setVisible(False)   # ← اضافه کن
+        self._pending_reward = None          # ← اضافه کن
         self.engine.confirm_continue()
         self._snd.play("task_start")
 
@@ -523,6 +569,16 @@ class DesktopWidget(QWidget):
             QPushButton#btn_confirm{{background:#a6e3a1;color:#1e1e2e;border:none;
                 border-radius:{br}px;padding:{btn_pad}px;font-size:{f_small}px;font-weight:bold;}}
             QPushButton#btn_confirm:hover{{background:#c9f0c5;}}
+            QPushButton#btn_reward{{
+                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+                    stop:0 #f9e2af, stop:1 #fab387);
+                color:#1e1e2e; border:none; border-radius:8px;
+                font-size:{f_large}px; font-weight:bold;
+            }}
+            QPushButton#btn_reward:hover{{
+                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+                    stop:0 #fab387, stop:1 #f38ba8);
+            }}
             QPushButton#btn_ctrl{{background:#313244;color:#cdd6f4;border:none;
                 border-radius:{br}px;padding:{btn_pad}px;font-size:{f_large}px;}}
             QPushButton#btn_ctrl:hover{{background:#45475a;}}

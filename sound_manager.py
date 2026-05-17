@@ -130,7 +130,7 @@ class SoundManager:
     def start_alarm(self, on_tick: Callable[[int], None] | None = None):
         self.stop_alarm()
         cfg = self._cfg()
-        if not cfg.get("alarm_enabled", True) or not self._global_enabled():
+        if not cfg.get("alarm_enabled", True):
             return
         self._alarm_stop.clear()
         self._alarm_active = True
