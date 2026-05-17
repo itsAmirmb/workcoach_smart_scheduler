@@ -1,11 +1,14 @@
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QProgressBar, QMessageBox,
+    QPushButton, QProgressBar, QMessageBox, QApplication
 )
 from PyQt5.QtCore import Qt, QTimer, QPoint, pyqtSignal, QObject, QRectF, QVariantAnimation, QEasingCurve, QPropertyAnimation
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QFont, QBrush
 from db_manager import DatabaseManager
 from timer_engine import TimerEngine
+
+from PyQt5.QtCore import QEvent, QPoint
+from PyQt5.QtWidgets import QToolTip
 
 DRAG_THRESHOLD = 5              # آستانه حرکت (پیکسل)
 
@@ -25,6 +28,8 @@ class ExpandButton(QWidget):
             Qt.WindowStaysOnTopHint |
             Qt.NoDropShadowWindowHint
         )
+
+        
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setFixedSize(24, 24)
         layout = QVBoxLayout(self)
@@ -65,6 +70,8 @@ class ExpandButton(QWidget):
 class MiniWidget(QWidget):
     def __init__(self, parent_widget: "DesktopWidget"):
         super().__init__()
+        
+
         self._pw = parent_widget
         self._drag_pos = QPoint()
         self._ring_progress = 0
@@ -85,9 +92,46 @@ class MiniWidget(QWidget):
 
         self._setup_window()
         self._setup_ui()
+        # ----- Tooltip سفارشی -----
+        self._custom_tooltip = QLabel("", self)
+        self._custom_tooltip.setWindowFlags(Qt.ToolTip  | Qt.FramelessWindowHint)
+        self._custom_tooltip.setStyleSheet("""
+            QLabel {
+                background-color: #1e1e2e;
+                color: #cdd6f4;
+                border: 1px solid #45475a;
+                border-radius: 6px;
+                font-family: 'Segoe UI';
+                font-size: 8pt;
+                padding: 5px 8px;
+            }
+        """)
+        self._custom_tooltip.hide()
+        # نصب event filter روی lbl_icon برای ردیابی ورود/خروج موس
+        self.lbl_icon.installEventFilter(self)
+        self.expand_btn = ExpandButton(self)
+
         self._sync()
 
-        self.expand_btn = ExpandButton(self)
+
+
+    def eventFilter(self, obj, event):
+        if obj == self.lbl_icon:
+            if event.type() == QEvent.Enter:
+                # نمایش تولتیپ نزدیک آیکون
+                text = self._get_tooltip_text()
+                if text:
+                    # محاسبه موقعیت: سمت راست آیکون (با کمی فاصله)
+                    icon_global = self.lbl_icon.mapToGlobal(QPoint(self.lbl_icon.width(), 0))
+                    self._custom_tooltip.setText(text)
+                    self._custom_tooltip.adjustSize()
+                    tooltip_x = icon_global.x() + 5
+                    tooltip_y = icon_global.y() + (self.lbl_icon.height() - self._custom_tooltip.height()) // 2
+                    self._custom_tooltip.move(tooltip_x, tooltip_y)
+                    self._custom_tooltip.show()
+            elif event.type() == QEvent.Leave:
+                self._custom_tooltip.hide()
+        return super().eventFilter(obj, event)
 
     # ──────────────── انیمیشن حلقه (بدون تغییر) ────────────────
     def _animate_ring(self, target_percent: int):
@@ -369,6 +413,14 @@ class MiniWidget(QWidget):
             self.btn_pause.setVisible(False)
             self.update()
             return
+        if self._custom_tooltip.isVisible():
+            new_text = self._get_tooltip_text()
+            self._custom_tooltip.setText(new_text)
+            self._custom_tooltip.adjustSize()
+            # موقعیت را دوباره محاسبه کن (اختیاری)
+            icon_global = self.lbl_icon.mapToGlobal(QPoint(self.lbl_icon.width(), 0))
+            self._custom_tooltip.move(icon_global.x() + 5,
+                                    icon_global.y() + (self.lbl_icon.height() - self._custom_tooltip.height()) // 2)
 
         icons = {"work": "🔥", "short_break": "☕", "long_break": "🌿"}
         if slot:
@@ -408,6 +460,87 @@ class MiniWidget(QWidget):
         is_running = state in ("running", "paused")
         self.btn_pause.setVisible(is_running)
         self.btn_pause.setText("▶" if state == "paused" else "⏸")
+
+        
+    def _get_tooltip_text(self) -> str:
+        engine = self._pw.engine
+        state = engine.state
+        slot = engine.current_slot
+
+        if state == "idle":
+            return "Ready to start session\nClick to begin"
+        if state == "waiting":
+            return "Break finished!\nClick to confirm and continue"
+        if slot is None:
+            return "No active slot"
+
+        lines = []
+
+        if slot["type"] == "work":
+            title = slot.get("task_title", "Untitled")
+            lines.append(f"📌 {title}")
+            if slot.get("task_category"):
+                lines.append(f"📂 {slot['task_category']}")
+            priority = slot.get("task_priority")
+            if priority:
+                pri_map = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
+                lines.append(f"⚡ {pri_map.get(priority, '')}")
+            deadline = slot.get("deadline")
+            if deadline:
+                try:
+                    from datetime import datetime
+                    dt = datetime.fromisoformat(deadline)
+                    lines.append(f"⏰ {dt.strftime('%Y-%m-%d %H:%M')}")
+                except:
+                    lines.append(f"⏰ {deadline}")
+
+            # زمان اسلت جاری
+            current_duration = slot.get("duration", 0)
+            lines.append(f"⏱️ Slot: {current_duration} min")
+
+            task_id = slot.get("task_id")
+           
+
+            # ---- مجموع زمان این تسک در جلسه فعلی (از schedule) ----
+            if task_id and engine.schedule:
+                indices = [i for i, s in enumerate(engine.schedule) if s.get("task_id") == task_id]
+                total_slots = len(indices)
+                total_minutes = sum(engine.schedule[i].get("duration", 0) for i in indices)
+                lines.append(f"📊 Total in session: {total_minutes} min")
+
+                # ---- کل زمان تسک از دیتابیس (برآورد اولیه) ----
+                task_info = self._pw.db.get_task_by_id(task_id)
+                if task_info:
+                    estimated = task_info.get("estimated_minutes", 0)
+                    lines.append(f"📊 Total task (db): {estimated} min")
+                    
+                # اطلاعات تکرار
+                if total_slots > 0:
+                    current_idx = engine.current_index
+                    if current_idx in indices:
+                        repeat_num = indices.index(current_idx) + 1
+                        lines.append(f"🔄 Repetition {repeat_num} of {total_slots}")
+                    else:
+                        lines.append(f"🔄 Repeats {total_slots} times")
+             
+
+            # شماره اسلات کلی جلسه
+            prog = engine.session_progress()
+            done = prog.get("done_slots", 0)
+            total = prog.get("total_slots", 0)
+            lines.append(f"📋 Slot {done + 1} of {total}")
+
+        else:  # break
+            break_name = slot["type"].replace("_", " ").title()
+            lines.append(f"☕ {break_name}")
+            if slot["type"] == "long_break" and self._pw._pending_reward:
+                lines.append("🎁 Reward available")
+            prog = engine.session_progress()
+            done = prog.get("done_slots", 0)
+            total = prog.get("total_slots", 0)
+            lines.append(f"📋 Slot {done + 1} of {total}")
+
+        return "\n".join(lines)
 
     def _sync_state(self, state: str):
         self._sync()
