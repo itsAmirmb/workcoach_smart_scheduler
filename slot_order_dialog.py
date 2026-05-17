@@ -1,10 +1,9 @@
 """
-slot_order_dialog.py  v3
+slot_order_dialog.py  v4
 ─────────────────────────
-Fixes:
-  • slot_of_task recalculated after every reorder
-  • Each text element has its own explicit color (no inheritance bleed)
-  • Short break = blue accent, Long break = green accent
+Changes:
+  • Removed drag & drop functionality
+  • Only up/down buttons for reordering
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ import copy, random
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QMessageBox, QListWidget, QListWidgetItem,
-    QAbstractItemView, QWidget, QComboBox,QDesktopWidget
+    QAbstractItemView, QWidget, QComboBox, QDesktopWidget
 )
 from PyQt5.QtCore import Qt, QSize, QRectF
 from PyQt5.QtGui import QColor
@@ -88,7 +87,6 @@ class SlotRowWidget(QWidget):
         super().__init__(parent)
         self.slot = slot
         self._build(slot, idx, current_idx)
-        
 
     def _build(self, slot: dict, idx: int, current_idx: int):
         layout = QHBoxLayout(self)
@@ -166,12 +164,7 @@ class SlotRowWidget(QWidget):
         layout.addLayout(info)
         layout.addStretch()
 
-        # Drag handle (only for future work slots)
-        if is_work and not is_done and not is_current:
-            drag = QLabel("⠿")
-            drag.setStyleSheet(f"color:#45475a;font-size:18px;background:transparent;")
-            drag.setToolTip("Drag to reorder")
-            layout.addWidget(drag)
+        # (Drag handle removed - only up/down buttons)
 
     def sizeHint(self) -> QSize:
         return QSize(460, 54 if self.slot["type"] == "work" else 34)
@@ -191,17 +184,15 @@ class SlotOrderDialog(QDialog):
         self.resize(580, 720)
 
         screen_geom = QDesktopWidget().availableGeometry()
-        max_height = screen_geom.height() - 100   # 40 پیکسل فاصله از لبه‌ها (اختیاری)
+        max_height = screen_geom.height() - 100
 
-        # تنظیم اندازه اولیه: عرض همان حداقل (یا هر مقدار دلخواه)، ارتفاع حداکثر
         self.resize(580, max_height)
 
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self.setStyleSheet(DARK)
         self._build_ui()
         self._populate()
-        self._apply_anti_fatigue()   # <-- اضافه شود
-
+        self._apply_anti_fatigue()
 
     # ══════════════════════════════════════════════════════════════════════════
     # UI
@@ -220,7 +211,7 @@ class SlotOrderDialog(QDialog):
             "🔥 Work  ·  "
             f"<span style='color:{SHORT_BREAK_COLOR}'>☕ Short break</span>  ·  "
             f"<span style='color:{LONG_BREAK_COLOR}'>🌿 Long break</span>  ·  "
-            "Drag rows or use ▲▼"
+            "Use ▲▼ buttons to reorder"
         )
         lbl_hint.setObjectName("hint"); lbl_hint.setAlignment(Qt.AlignCenter)
         lbl_hint.setTextFormat(Qt.RichText)
@@ -238,10 +229,9 @@ class SlotOrderDialog(QDialog):
         row_pre.addWidget(self.cmb, 1)
         main.addLayout(row_pre)
 
-        # List
+        # List - drag & drop disabled
         self.lw = QListWidget()
-        self.lw.setDragDropMode(QAbstractItemView.InternalMove)
-        self.lw.setDefaultDropAction(Qt.MoveAction)
+        self.lw.setDragDropMode(QAbstractItemView.NoDragDrop)
         self.lw.setSelectionMode(QAbstractItemView.SingleSelection)
         self.lw.setSpacing(2)
         self.lw.setStyleSheet("""
@@ -250,7 +240,6 @@ class SlotOrderDialog(QDialog):
             QListWidget::item:selected{background:#252540;border:1px solid #89b4fa;}
             QListWidget::item:hover{background:#252535;}
         """)
-        self.lw.model().rowsMoved.connect(self._on_drag)
         self.lw.currentRowChanged.connect(self._update_btns)
 
         main.addWidget(self.lw)
@@ -289,7 +278,7 @@ class SlotOrderDialog(QDialog):
             w    = SlotRowWidget(slot, idx, self._cur)
             item = QListWidgetItem()
             item.setSizeHint(w.sizeHint())
-            # Past slots and breaks: not draggable/selectable
+            # Past slots and breaks: not selectable
             if idx < self._cur or slot["type"] != "work":
                 item.setFlags(Qt.ItemIsEnabled)
             self.lw.addItem(item)
@@ -311,43 +300,6 @@ class SlotOrderDialog(QDialog):
         fw = self._interleave(fw, 2)   # max_consecutive = 2
         self.schedule = self._rebuild(past + fw)
         self._populate()
-
-    # ══════════════════════════════════════════════════════════════════════════
-    # Drag handler
-    # ══════════════════════════════════════════════════════════════════════════
-
-    def _on_drag(self, parent, start, end, dest_parent, dest_row):
-        """Reorder schedule based on drag & drop, preserving scroll position."""
-        # ذخیره موقعیت اسکرول
-        scroll_value = self.lw.verticalScrollBar().value()
-
-        # اگر مقصد در محدوده گذشته یا انتهای غیرمنطقی است، دوباره جمع کن
-        if dest_row < self._cur or dest_row >= self.lw.count() + 1:
-            # در این موارد، تغییر را نادیده بگیر و لیست را بازسازی کن (بدون تغییر)
-            self._populate()
-            self.lw.verticalScrollBar().setValue(scroll_value)
-            return
-
-        # استخراج ترتیب جدید از وضعیت فعلی لیست
-        new_schedule = []
-        for i in range(self.lw.count()):
-            w = self.lw.itemWidget(self.lw.item(i))
-            if w:
-                new_schedule.append(w.slot)
-
-        # بروزرسانی schedule
-        self.schedule = new_schedule
-
-        # بازنویسی slot_index و slot_of_task
-        for idx, s in enumerate(self.schedule):
-            s["slot_index"] = idx
-        self.schedule = _recalc_slot_of_task(self.schedule)
-
-        # بازسازی نمایش
-        self._populate()
-
-        # بازیابی اسکرول
-        self.lw.verticalScrollBar().setValue(scroll_value)
 
     # ══════════════════════════════════════════════════════════════════════════
     # ▲ ▼
