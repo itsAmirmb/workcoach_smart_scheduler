@@ -1236,6 +1236,54 @@ class ManagementPanel(QMainWindow):
         alarm_form.addRow("", btn_test_alarm)
         layout.addWidget(grp_alarm)
 
+        # ── Reward Video ──────────────────────────────────────────────────────
+        grp_reward = QGroupBox("🎬 Long Break Reward")
+        form_r     = QFormLayout(grp_reward)
+
+        self.chk_reward = QCheckBox("Play a random video on long break")
+        self.chk_reward.setChecked(cfg.get("reward_on_long_break", True))
+        form_r.addRow("Enable:", self.chk_reward)
+
+        reward_row = QHBoxLayout()
+        self.edit_reward_folder = QLineEdit()
+        self.edit_reward_folder.setPlaceholderText("No folder selected — feature disabled")
+        self.edit_reward_folder.setReadOnly(True)
+        self.edit_reward_folder.setText(cfg.get("reward_folder", ""))
+        self.edit_reward_folder.setStyleSheet("color:#cdd6f4;background:#313244;border-radius:6px;padding:4px 8px;")
+
+        btn_browse_reward = QPushButton("📂 Browse")
+        btn_browse_reward.setObjectName("btn_secondary")
+        btn_browse_reward.setFixedWidth(90)
+
+        btn_clear_reward = QPushButton("✕")
+        btn_clear_reward.setObjectName("btn_secondary")
+        btn_clear_reward.setFixedWidth(32)
+        btn_clear_reward.setToolTip("Clear folder — disables reward")
+
+        def _browse_reward():
+            from PyQt5.QtWidgets import QFileDialog
+            folder = QFileDialog.getExistingDirectory(self, "Select Video Folder")
+            if folder:
+                self.edit_reward_folder.setText(folder)
+
+        def _clear_reward():
+            self.edit_reward_folder.setText("")
+
+        btn_browse_reward.clicked.connect(_browse_reward)
+        btn_clear_reward.clicked.connect(_clear_reward)
+
+        reward_row.addWidget(self.edit_reward_folder)
+        reward_row.addWidget(btn_browse_reward)
+        reward_row.addWidget(btn_clear_reward)
+        form_r.addRow("Video folder:", reward_row)
+
+        info_r = QLabel("Supported: mp4 · mkv · avi · mov · wmv · webm\n"
+                        "Each video plays once per session before repeating.")
+        info_r.setObjectName("info"); info_r.setWordWrap(True)
+        form_r.addRow("", info_r)
+
+        layout.addWidget(grp_reward)
+
         # ── Learning ──────────────────────────────────────────────────────────
         grp_misc = QGroupBox("🧠 Learning"); form5 = QFormLayout(grp_misc)
         self.chk_learning = QCheckBox("Learn from my actual work times")
@@ -1391,6 +1439,8 @@ class ManagementPanel(QMainWindow):
             wait_before_alarm=self.spin_wait.value(),
             alarm_loop_delay=self.spin_delay.value(),
             learning_enabled=self.chk_learning.isChecked(),
+            reward_on_long_break = self.chk_reward.isChecked(),
+            reward_folder        = self.edit_reward_folder.text().strip(),
             **sound_updates,
         )
 

@@ -14,6 +14,7 @@ from PyQt5.QtGui import QColor, QPainter, QPainterPath
 from db_manager import DatabaseManager
 from timer_engine import TimerEngine
 from mini_widget import MiniWidget
+from reward_player import RewardPlayer
 
 def _play_system_sound(name: str):
     """Module-level — safe to call from any thread."""
@@ -65,6 +66,9 @@ class DesktopWidget(QWidget):
         # ── 1. SoundManager (must be first — methods use it) ─────────────────
         from sound_manager import SoundManager
         self._snd = SoundManager(db)
+
+        self._reward = RewardPlayer()
+
 
         # ── 2. Alarm fields ───────────────────────────────────────────────────
         self._alarm_timer  = QTimer()
@@ -222,6 +226,7 @@ class DesktopWidget(QWidget):
         self.btn_confirm.setObjectName("btn_confirm")
         self.btn_confirm.clicked.connect(self._on_confirm)
         self.btn_confirm.setVisible(False)
+        
 
         btn_row.addWidget(self.btn_start); btn_row.addWidget(self.btn_confirm)
         btn_row.addWidget(self.btn_pause)
@@ -348,34 +353,40 @@ class DesktopWidget(QWidget):
 
     def _on_start(self):
         self._snd.play("session_start")
+        self._reward.reset_session()   # playlist تکرار ریست می‌شه
         self.engine.start()
 
     def _on_pause_resume(self):
         if self.engine.state == "running":
-            # ── فقط pause کن، هیچ دیالوگی نه ────────────────────────────────
             self.engine.pause()
             self._apply_state("paused")
 
         elif self.engine.state == "paused":
-            # ── اول resume کن (timer بلافاصله شروع میشه) ─────────────────────
-            self.engine.resume()
-            self._apply_state("running")
-
-            # ── بعد چک کن pause چقدر طول کشید ───────────────────────────────
             from pause_reason_dialog import PauseReasonDialog, should_ask_pause_reason
-            dur_sec = self.engine.last_pause_duration_sec
-            if self.engine.session_id and should_ask_pause_reason(dur_sec, self.db):
-                slot      = self.engine.current_slot
-                slot_type = slot["type"] if slot else "work"
+
+            # ── همه مقادیر رو قبل از resume ذخیره کن ────────────────────────
+            dur_sec          = self.engine.last_pause_duration_sec
+            pause_started_at = self.engine.last_pause_started_at
+            session_id       = self.engine.session_id
+            slot             = self.engine.current_slot
+            slot_type        = slot["type"] if slot else "work"
+            needs_reason     = session_id and should_ask_pause_reason(dur_sec, self.db)
+
+            # ── اگه dialog لازمه، اول نشونش بده — تایمر هنوز pause ────────────
+            if needs_reason:
                 dlg = PauseReasonDialog(
                     pause_duration_sec = dur_sec,
-                    pause_started_at   = self.engine.last_pause_started_at,
+                    pause_started_at   = pause_started_at,
                     slot_type          = slot_type,
-                    session_id         = self.engine.session_id,
+                    session_id         = session_id,
                     logger             = self.db.event_logger,
                     parent             = self,
                 )
-                dlg.exec_()   # کاربر هر وقت خواست skip میکنه — timer در حال اجراست
+                dlg.exec_()
+
+            # ── بعد از بسته شدن dialog (یا اگه dialog نبود) → resume ──────────
+            self.engine.resume()
+        self._apply_state("running")
             
 
             
@@ -397,6 +408,13 @@ class DesktopWidget(QWidget):
         self._alarm_timer.start(1000)
         self._snd.start_alarm()
         self._apply_state("waiting")
+
+            # ── جایزه Long Break ─────────────────────────────────────────────────
+        if break_type == "long_break":
+            cfg    = self.db.get_config()
+            folder = cfg.get("reward_folder", "")
+            if cfg.get("reward_on_long_break", True) and folder:
+                self._reward.play(folder)
 
     def _on_confirm(self):
         self._alarm_active = False
