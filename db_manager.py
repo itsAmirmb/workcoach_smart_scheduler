@@ -42,7 +42,7 @@ DEFAULT_CONFIG = {
     "wait_before_alarm":      15,   # seconds silence before alarm
     "alarm_loop_delay":        2,   # seconds between repetitions
     # Pause reason
-    "pause_reason_threshold_min": 0,
+    "pause_reason_threshold_min": 5,
     "reward_folder":          "",          # خالی = غیرفعال
     "reward_on_long_break":   True,
 }

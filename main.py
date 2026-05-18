@@ -48,10 +48,10 @@ class WorkCoachApp:
 
         self._boot_workspace()
 
-        # First-run setup
-        cfg = self.db.get_config()
-        if "variety_level" not in cfg:
-            self._run_setup()
+        # # First-run setup
+        # cfg = self.db.get_config()
+        # if "variety_level" not in cfg:
+        #     self._run_setup()
 
         self._setup_tray()
     

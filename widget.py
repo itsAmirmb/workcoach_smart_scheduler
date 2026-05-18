@@ -534,8 +534,30 @@ class DesktopWidget(QWidget):
         self.move(pos[0], pos[1])
 
     def _on_skip(self):
+        slot = self.engine.current_slot
+        if not slot:
+            return
+
+        slot_type_name = {
+            "work":         "work slot",
+            "short_break":  "short break",
+            "long_break":   "long break"
+        }.get(slot["type"], "slot")
+
+        msg = QMessageBox(self)
+        msg.setStyleSheet(DARK_MSG)          # same dark style as other dialogs
+        msg.setWindowTitle("Skip Slot")
+        msg.setText(f"Are you sure you want to skip this {slot_type_name}?\n"
+                    f"It will be marked as incomplete and the timer will move to the next slot.")
+        msg.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        msg.setDefaultButton(QMessageBox.No)
+        msg.setIcon(QMessageBox.Question)
+
+        if msg.exec_() != QMessageBox.Yes:
+            return
+
         self._snd.stop_all()
-        self.engine.skip_slot()    
+        self.engine.skip_slot()   
     
 
     def _apply_style(self):
