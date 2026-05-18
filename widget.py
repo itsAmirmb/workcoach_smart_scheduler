@@ -16,20 +16,20 @@ from timer_engine import TimerEngine
 from mini_widget import MiniWidget
 from reward_player import RewardPlayer
 
-def _play_system_sound(name: str):
-    """Module-level — safe to call from any thread."""
-    try:
-        import winsound
-        mapping = {
-            "default":     winsound.MB_OK,
-            "asterisk":    winsound.MB_ICONASTERISK,
-            "exclamation": winsound.MB_ICONEXCLAMATION,
-            "question":    winsound.MB_ICONQUESTION,
-            "critical":    winsound.MB_ICONHAND,
-        }
-        winsound.MessageBeep(mapping.get(name, winsound.MB_ICONEXCLAMATION))
-    except Exception:
-        pass
+# def _play_system_sound(name: str):
+#     """Module-level — safe to call from any thread."""
+#     try:
+#         import winsound
+#         mapping = {
+#             "default":     winsound.MB_OK,
+#             "asterisk":    winsound.MB_ICONASTERISK,
+#             "exclamation": winsound.MB_ICONEXCLAMATION,
+#             "question":    winsound.MB_ICONQUESTION,
+#             "critical":    winsound.MB_ICONHAND,
+#         }
+#         winsound.MessageBeep(mapping.get(name, winsound.MB_ICONEXCLAMATION))
+#     except Exception:
+#         pass
 
 
 class _Bridge(QObject):
@@ -548,7 +548,7 @@ class DesktopWidget(QWidget):
         msg.setStyleSheet(DARK_MSG)          # same dark style as other dialogs
         msg.setWindowTitle("Skip Slot")
         msg.setText(f"Are you sure you want to skip this {slot_type_name}?\n"
-                    f"It will be marked as incomplete and the timer will move to the next slot.")
+                    f"You can't undo it and the timer will move to the next slot.")
         msg.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         msg.setDefaultButton(QMessageBox.No)
         msg.setIcon(QMessageBox.Question)
