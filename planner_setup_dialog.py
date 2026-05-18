@@ -301,8 +301,9 @@ class PlannerSetupDialog(QDialog):
         )
         self.scheduler.save_profile(profile)
         self.db.update_config(
-            pause_reason_threshold_min=self.spin_pause_threshold.value()
+            pause_reason_threshold_min=self.spin_pause_threshold.value(), setup_completed=True
         )
+
         self.accept()
 
 
