@@ -45,6 +45,7 @@ DEFAULT_CONFIG = {
     "pause_reason_threshold_min": 5,
     "reward_folder":          "",          # خالی = غیرفعال
     "reward_on_long_break":   True,
+    "setup_completed" : False,
 }
 
 
