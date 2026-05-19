@@ -162,8 +162,9 @@ class SmartScheduler:
         4. Build multi-day plan (for display)
         """
         profile = self.get_profile()
-        tasks   = self.db.get_pending_tasks()
-
+        # tasks   = self.db.get_pending_tasks()
+        tasks = self.db.get_schedulable_tasks()
+        
         if not tasks:
             return ScheduleResult([], [], [], ["No pending tasks — you're all caught up! 🎉"], [], True)
 

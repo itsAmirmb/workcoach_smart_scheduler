@@ -125,11 +125,15 @@ class DatabaseManager:
     def get_pending_tasks(self) -> list:
         return [t for t in self.get_all_tasks() if t["status"] != "done"]
 
+    def get_schedulable_tasks(self) -> list:
+        """فقط تسک‌هایی که باید در برنامه‌ریزی روزانه قرار گیرند (excluded=False)"""
+        return [t for t in self.get_pending_tasks() if not t.get("excluded", False)]
+    
     def get_task_by_id(self, task_id: str):
-        return next((t for t in self.get_all_tasks() if t["id"] == task_id), None)
+        return next((t for t in self.get_all_tasks() if t["id"] == task_id), None)  
 
     def add_task(self, title: str, estimated_minutes: int, priority: int,
-                 deadline: str, category: str = "General", notes: str = "") -> dict:
+                 deadline: str, category: str = "General", notes: str = "", excluded: bool = False) -> dict:
         tasks = self.get_all_tasks()
         task = {
             "id":                 str(uuid.uuid4())[:8],
@@ -142,6 +146,7 @@ class DatabaseManager:
             "status":             "todo",
             "progress_percent":   0,
             "actual_minutes":     0,
+            "excluded": excluded,
             "created_at":         datetime.now().isoformat(),
         }
         tasks.append(task)

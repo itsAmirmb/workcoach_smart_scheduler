@@ -67,6 +67,15 @@ class TaskRowWidget(QFrame):
         self.chk_select.toggled.connect(self._on_select)
         layout.addWidget(self.chk_select)
         # ───────────────────────────────────────────────────────────────────────
+        # ── دکمه Exclude (ستاره یا قفل) ──────────────────────────────────────
+        self.btn_exclude = QPushButton("🔒" if self.task.get("excluded") else "📌")
+        self.btn_exclude.setFixedSize(24, 24)
+        self.btn_exclude.setObjectName("task_exclude_btn")
+        self.btn_exclude.setToolTip("Exclude from schedule (click to toggle)")
+        self.btn_exclude.clicked.connect(self._toggle_exclude)
+        layout.addWidget(self.btn_exclude)
+        # ───────────────────────────────────────────────────────────────────────
+
 
         task    = self.task
         tid     = task["id"]
@@ -148,6 +157,16 @@ class TaskRowWidget(QFrame):
         btn_col.addWidget(btn_del)
         layout.addLayout(btn_col)
 
+    def _toggle_exclude(self):
+        new_val = not self.task.get("excluded", False)
+        self.panel.db.update_task(self.task["id"], excluded=new_val)
+        # به‌روزرسانی UI
+        self.btn_exclude.setText("🔒" if new_val else "📌")
+        self.task["excluded"] = new_val
+        # اگر بخواهیم لیست بلافاصله refresh شود می‌توانیم:
+        # self.panel._load_tasks()
+        # اما بهتر است سیگنال بدهیم. برای سادگی همان refresh کل.
+        self.panel._load_tasks()   # یا فقط به‌روزرسانی همین ردیف
 
     def _on_select(self, checked: bool):
         tid = self.task["id"]
@@ -394,6 +413,17 @@ class CategoryManagerDialog(QDialog):
             QPushButton#btn_danger{background:#f38ba822;color:#f38ba8;
                 border:1px solid #f38ba844;border-radius:8px;padding:8px 14px;}
             QPushButton#btn_danger:hover{background:#f38ba844;}
+                           QPushButton#task_exclude_btn {
+                background: transparent;
+                color: #f38ba8;
+                border: none;
+                font-size: 14px;
+            }
+            QPushButton#task_exclude_btn:hover {
+                background: #313244;
+                border-radius: 6px;
+            }
+                           
         """)
 
 
@@ -517,14 +547,18 @@ class ManagementPanel(QMainWindow):
             b.clicked.connect(slot)
             row.addWidget(b)
             return b
+        _bulk_btn("🔒",      "Exclude: Exclude selected from schedule", self._bulk_exclude)
+        _bulk_btn("📌",      "Include: Include selected in schedule",   self._bulk_include)
+        _bulk_btn("📅",      "Set Deadline: Set deadline N days from today (0=today, negative=past)",  self._bulk_set_deadline)
+        _bulk_btn("⬆",        "Increase Deadline: Add N days to each task's existing deadline",              self._bulk_increase_deadline)
+        _bulk_btn("🏷️",      "Set Priority: Change priority for selected",                             self._bulk_set_priority)
+        _bulk_btn("📦",     "Move Category: Move to another category",                                 self._bulk_move_category)
+        _bulk_btn("✅",          "Mark Done: Mark selected as done",                                    self._bulk_mark_done)
+        _bulk_btn("↩️",            "Unmark: Reset progress to 0 and status to todo",                  self._bulk_unmark)
+        _bulk_btn("🗑️",   "Delete Selected: Delete selected tasks",                                    self._bulk_delete, danger=True)
 
-        _bulk_btn("📅 Set Deadline",      "Set deadline N days from today (0=today, negative=past)",  self._bulk_set_deadline)
-        _bulk_btn("📅 Increase Deadline", "Add N days to each task's existing deadline",              self._bulk_increase_deadline)
-        _bulk_btn("🏷️ Set Priority",      "Change priority for selected",                             self._bulk_set_priority)
-        _bulk_btn("📦 Move Category",     "Move to another category",                                 self._bulk_move_category)
-        _bulk_btn("✅ Mark Done",          "Mark selected as done",                                    self._bulk_mark_done)
-        _bulk_btn("↩️ Unmark",            "Reset progress to 0 and status to todo",                  self._bulk_unmark)
-        _bulk_btn("🗑️ Delete Selected",   "Delete selected tasks",                                    self._bulk_delete, danger=True)
+
+
 
         row.addStretch()
 
@@ -539,6 +573,16 @@ class ManagementPanel(QMainWindow):
         count = len(self._selected_ids)
         self.bulk_bar.setVisible(count > 0)   # ← hide وقتی خالیه
         self.lbl_bulk_count.setText(f"{count} task{'s' if count!=1 else ''} selected")
+
+    def _bulk_exclude(self):
+        for tid in self._selected_ids:
+            self.db.update_task(tid, excluded=True)
+        self._clear_selection()
+
+    def _bulk_include(self):
+        for tid in self._selected_ids:
+            self.db.update_task(tid, excluded=False)
+        self._clear_selection()
 
     def _clear_selection(self):
         self._selected_ids.clear()
@@ -686,9 +730,12 @@ class ManagementPanel(QMainWindow):
         pending = sum(1 for t in tasks if t.get("status")!="done")
         mins    = sum(t.get("estimated_minutes",0) for t in tasks if t.get("status")!="done")
         h, m    = divmod(mins, 60)
+
+        excluded = sum(1 for t in tasks if t.get("excluded", False))
         self.lbl_overview.setText(
             f"📦 {len(groups)} groups  ·  📌 {pending} pending  ·  "
-            f"✅ {total-pending} done  ·  ⏱ {h}h {m}m remaining"
+            f"✅ {total-pending} done  ·  ⏱ {h}h {m}m remaining  ·  "
+            f"🚫 {excluded} excluded"
         )
 
     # ── Task actions ──────────────────────────────────────────────────────────
@@ -1580,12 +1627,17 @@ class TaskDialog(QDialog):
 
         self.inp_notes = QTextEdit(); self.inp_notes.setPlaceholderText("Notes (optional)"); self.inp_notes.setMaximumHeight(80)
 
+        self.chk_exclude = QCheckBox("Exclude from schedule (won't appear in daily plan)")
+        self.chk_exclude.setChecked(True)
+
         layout.addRow("Title *:",      self.inp_title)
         layout.addRow("Estimated *:",  self.inp_est)
         layout.addRow("Priority:",     self.inp_priority)
         layout.addRow("Deadline:",     self.inp_deadline)
         layout.addRow("Category:",     self.inp_category)
         layout.addRow("Notes:",        self.inp_notes)
+        layout.addRow("", self.chk_exclude)   # یا layout.addRow(self.chk_exclude)
+
 
         btn_row = QHBoxLayout()
         btn_cancel = QPushButton("Cancel"); btn_cancel.clicked.connect(self.reject)
@@ -1607,6 +1659,8 @@ class TaskDialog(QDialog):
         if ci >= 0: self.inp_category.setCurrentIndex(ci)
         else: self.inp_category.setCurrentText(cat)
         self.inp_notes.setPlainText(t.get("notes",""))
+        self.chk_exclude.setChecked(t.get("excluded", False))
+
 
     def _save(self):
         title = self.inp_title.text().strip()
@@ -1616,14 +1670,15 @@ class TaskDialog(QDialog):
         deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
         priority = self.inp_priority.currentData()
         category = self.inp_category.currentText().strip() or "General"
+        excluded = self.chk_exclude.isChecked()
         if self.task_id:
             self.db.update_task(self.task_id, title=title, estimated_minutes=self.inp_est.value(),
                 priority=priority, deadline=deadline, category=category,
-                notes=self.inp_notes.toPlainText().strip())
+                notes=self.inp_notes.toPlainText().strip(), excluded=excluded)
         else:
             self.db.add_task(title=title, estimated_minutes=self.inp_est.value(),
                 priority=priority, deadline=deadline, category=category,
-                notes=self.inp_notes.toPlainText().strip())
+                notes=self.inp_notes.toPlainText().strip(), excluded=excluded)
         self.accept()
 
     def _apply_style(self):
