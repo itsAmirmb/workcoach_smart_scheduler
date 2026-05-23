@@ -1,18 +1,7 @@
-"""
-main.py
-───────
-WorkCoach — workspace-aware entry point.
-
-Switching workspaces:
-  1. Engine stops gracefully
-  2. New DatabaseManager + SmartScheduler created for target workspace
-  3. Widget and panel refreshed
-"""
-
 import sys
-from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction
+from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox
 from PyQt5.QtGui import QIcon, QColor, QPixmap, QPainter
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QSharedMemory
 
 from workspace_manager    import WorkspaceManager
 from db_manager           import DatabaseManager
@@ -36,6 +25,27 @@ class WorkCoachApp:
         self.app = QApplication(sys.argv)
         self.app.setApplicationName("WorkCoach")
         self.app.setQuitOnLastWindowClosed(False)
+
+        # ── Single‑instance lock ──────────────────────────────────────────
+        self._shared_mem = QSharedMemory("WorkCoach_SingleInstance")
+        if self._shared_mem.attach():
+            # قبلاً یک نسخه در حال اجراست
+            QMessageBox.warning(
+                None,
+                "WorkCoach",
+                "WorkCoach is already running.\n"
+                "Only one instance can be open at a time."
+            )
+            sys.exit(0)
+        if not self._shared_mem.create(1):
+            # ایجاد حافظه مشترک با شکست مواجه شد (مثلاً خطای سیستمی)
+            QMessageBox.critical(
+                None,
+                "WorkCoach",
+                "Failed to create shared memory instance.\n"
+                "Please close other copies and try again."
+            )
+            sys.exit(1)
 
         self.wm = WorkspaceManager()
 

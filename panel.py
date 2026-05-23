@@ -717,11 +717,38 @@ class ManagementPanel(QMainWindow):
 
         def gsort(item):
             cat, ts = item
-            return (0 if any(t.get("status")!="done" for t in ts) else 1, cat)
+            if not ts:                     # کتگوری خالی
+                return (1, 0, 0, cat)      # مقدار اول = 1 تا در انتها بیاید
+            
+            excluded_count = sum(1 for t in ts if t.get("excluded", False))
+            has_pending = any(t.get("status") != "done" for t in ts)
+            # has_pending = 0 اگر pending دارد، وگرنه 1
+            pending_val = 0 if has_pending else 1
+            return (0, excluded_count, pending_val, cat)   # 0 اول برای غیرخالی
 
         for idx, (cat, cat_tasks) in enumerate(sorted(groups.items(), key=gsort)):
             color        = GROUP_ACCENT_COLORS[idx % len(GROUP_ACCENT_COLORS)]
-            sorted_tasks = sorted(cat_tasks, key=lambda t: (1 if t.get("status")=="done" else 0, -(t.get("priority",2))))
+        ###################################
+            def task_sort_key(t):
+                # اولویت اصلی: فعال (excluded=False) جلوتر از غیرفعال (excluded=True)
+                excluded_order = 0 if not t.get("excluded", False) else 1
+
+                # وضعیت: in_progress (0), todo (1), done (2)
+                status_order = {"in_progress": 0, "todo": 1, "done": 2}
+                status_val = status_order.get(t.get("status", "todo"), 1)
+
+                return (
+                    excluded_order,
+                    status_val,
+                    -t.get("priority", 2),            # اولویت بالاتر = عدد کوچکتر
+                    -t.get("progress_percent", 0)     # پیشرفت بیشتر = عدد کوچکتر
+                )
+            sorted_tasks = sorted(cat_tasks, key=task_sort_key)
+
+
+
+
+        ####################################
             grp = CategoryGroupWidget(cat, sorted_tasks, self, accent_color=color)
             self._group_widgets.append(grp)
             self._groups_layout.insertWidget(self._groups_layout.count()-1, grp)
@@ -1423,7 +1450,8 @@ class ManagementPanel(QMainWindow):
             row.addWidget(lbl_rank)
 
             info = QVBoxLayout(); info.setSpacing(2)
-            title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + st.task["title"]
+            category = st.task.get("category", "General")
+            title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + f"{st.task['title']} ({category})"
             lbl_title = QLabel(title_txt)
             lbl_title.setStyleSheet(
                 "font-size:13px;font-weight:bold;color:#cdd6f4;background:transparent;")
