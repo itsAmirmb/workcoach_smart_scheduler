@@ -20,6 +20,10 @@ from PyQt5.QtCore import Qt, QDateTime, QTimer
 from PyQt5.QtGui import QFont, QColor
 from db_manager import DatabaseManager
 from smart_scheduler import SmartScheduler
+
+from import_export import export_data
+from import_export import import_data
+
 from pathlib import Path
 
 from task_components import (
@@ -382,16 +386,24 @@ class ManagementPanel(QMainWindow):
             self._group_widgets.append(grp)
             self._groups_layout.insertWidget(self._groups_layout.count()-1, grp)
 
-        total   = len(tasks)
-        pending = sum(1 for t in tasks if t.get("status")!="done")
-        mins    = sum(t.get("estimated_minutes",0) for t in tasks if t.get("status")!="done")
-        h, m    = divmod(mins, 60)
+        total_tasks = len(tasks)
+        done_count = sum(1 for t in tasks if t.get("status") == "done")
+        excluded_count = sum(1 for t in tasks if t.get("excluded", False))
 
-        excluded = sum(1 for t in tasks if t.get("excluded", False))
+        # تسک‌های فعال (نه done و نه excluded)
+        active_pending = [t for t in tasks if t.get("status") != "done" and not t.get("excluded", False)]
+        pending_count = len(active_pending)
+        remaining_minutes = sum(t.get("estimated_minutes", 0) for t in active_pending)
+        rem_h, rem_m = divmod(remaining_minutes, 60)
+
+        # مجموع زمان تخمینی همه تسک‌ها (بدون فیلتر)
+        total_minutes_all = sum(t.get("estimated_minutes", 0) for t in tasks)
+        total_h, total_m = divmod(total_minutes_all, 60)
+
+        # ساخت متن overview
         self.lbl_overview.setText(
-            f"📦 {len(groups)} groups  ·  📌 {pending} pending  ·  "
-            f"✅ {total-pending} done  ·  ⏱ {h}h {m}m remaining  ·  "
-            f"🚫 {excluded} excluded"
+            f"📦 {len(groups)} groups  ·  📌 {pending_count} pending ·  🚫 {excluded_count} excluded  ·  ✅ {done_count} done  ·  "
+            f"⏱ {rem_h}h {rem_m}m remaining  ·  🕒 {total_h}h {total_m}m total"
         )
 
     # ── Task actions ──────────────────────────────────────────────────────────
@@ -607,6 +619,116 @@ class ManagementPanel(QMainWindow):
         self._load_stats()
         return w
     
+    def _populate_dayplan(self):
+        container = QWidget(); container.setStyleSheet("background:transparent;")
+        cl = QVBoxLayout(container); cl.setSpacing(10)
+
+        if not self._analysis_result.day_plans:
+            lbl = QLabel("No work days to plan."); lbl.setObjectName("sub")
+            cl.addWidget(lbl)
+        else:
+            max_min = max((dp.work_min for dp in self._analysis_result.day_plans), default=1)
+            for dp in self._analysis_result.day_plans:
+                card = QFrame(); card.setObjectName("day_card")
+                cl2  = QVBoxLayout(card)
+                cl2.setContentsMargins(14, 10, 14, 10); cl2.setSpacing(6)
+
+                is_today = dp.date == date.today()
+                lbl_date = QLabel(
+                    f"📅 {dp.date.strftime('%A, %b %d')}" + (" — TODAY" if is_today else ""))
+                lbl_date.setStyleSheet(
+                    "font-size:13px;font-weight:bold;color:#89b4fa;background:transparent;")
+                cl2.addWidget(lbl_date)
+
+                pb = QProgressBar()
+                pb.setRange(0, max(max_min, 1)); pb.setValue(dp.work_min)
+                pb.setTextVisible(False); pb.setFixedHeight(6)
+                cl2.addWidget(pb)
+
+                h, m = divmod(dp.work_min, 60)
+                lbl_s = QLabel(f"⏱ {h}h {m}m work  ·  📌 {len(dp.task_ids)} task(s)")
+                lbl_s.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
+                cl2.addWidget(lbl_s)
+
+                names = []
+                for s in dp.slots:
+                    if s["type"] == "work" and s.get("task_title") \
+                            and s["task_title"] not in names:
+                        names.append(s["task_title"])
+                if names:
+                    lbl_t = QLabel("  →  " + "  |  ".join(t[:24] for t in names))
+                    lbl_t.setStyleSheet(
+                        "font-size:11px;color:#7f849c;background:transparent;")
+                    cl2.addWidget(lbl_t)
+
+                cl.addWidget(card)
+
+        cl.addStretch()
+        self._dayplan_scroll.setWidget(container)
+
+    def _populate_ranking(self):
+        COLORS     = {1: "#a6e3a1", 2: "#89b4fa", 3: "#fab387", 4: "#f38ba8"}
+        PRI_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
+
+        container = QWidget(); container.setStyleSheet("background:transparent;")
+        cl = QVBoxLayout(container); cl.setSpacing(6)
+
+        max_score = max((s.score for s in self._analysis_result.scored_tasks), default=1)
+
+        for rank, st in enumerate(self._analysis_result.scored_tasks, 1):
+            card      = QFrame(); card.setObjectName("day_card")
+            pri_color = COLORS.get(st.task.get("priority", 2), "#89b4fa")
+            card.setStyleSheet(
+                f"QFrame#day_card{{background:#252535;border-radius:10px;"
+                f"border-left:3px solid {pri_color};}}")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(14, 8, 14, 8); row.setSpacing(12)
+
+            lbl_rank = QLabel(f"#{rank}")
+            lbl_rank.setStyleSheet(
+                f"font-size:15px;font-weight:bold;color:{pri_color};background:transparent;")
+            lbl_rank.setFixedWidth(32)
+            row.addWidget(lbl_rank)
+
+            info = QVBoxLayout(); info.setSpacing(2)
+            category = st.task.get("category", "General")
+            title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + f"{st.task['title']} ({category})"
+            lbl_title = QLabel(title_txt)
+            lbl_title.setStyleSheet(
+                "font-size:13px;font-weight:bold;color:#cdd6f4;background:transparent;")
+            info.addWidget(lbl_title)
+
+            h, m   = divmod(st.remaining_min, 60)
+            dl_str = st.task.get("deadline", "")[:16].replace("T", " ")
+            meta   = f"⏱ {h}h {m}m left  ·  Priority: {PRI_LABELS.get(st.task.get('priority',2),'')}"
+            if dl_str:
+                meta += f"  ·  Deadline: {dl_str}"
+            if not st.feasible:
+                dh, dm2 = divmod(st.deficit_min, 60)
+                meta += f"  ·  ❌ short {dh}h {dm2}m"
+            lbl_meta = QLabel(meta)
+            lbl_meta.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;")
+            info.addWidget(lbl_meta)
+            row.addLayout(info); row.addStretch()
+
+            sc = QVBoxLayout(); sc.setSpacing(2)
+            pb = QProgressBar()
+            pb.setRange(0, max(int(max_score * 10), 1))
+            pb.setValue(int(st.score * 10))
+            pb.setTextVisible(False); pb.setFixedSize(60, 6)
+            pb.setStyleSheet(
+                f"QProgressBar{{background:#313244;border-radius:3px;}}"
+                f"QProgressBar::chunk{{background:{pri_color};border-radius:3px;}}")
+            lbl_sc = QLabel(f"{st.score:.1f}")
+            lbl_sc.setStyleSheet(f"font-size:10px;color:{pri_color};background:transparent;")
+            lbl_sc.setAlignment(Qt.AlignCenter)
+            sc.addWidget(pb); sc.addWidget(lbl_sc)
+            row.addLayout(sc)
+            cl.addWidget(card)
+
+        cl.addStretch()
+        self._ranking_scroll.setWidget(container)
+
     @staticmethod
     def _make_placeholder(text: str) -> QWidget:
         w = QWidget(); w.setStyleSheet("background:transparent;")
@@ -773,6 +895,21 @@ class ManagementPanel(QMainWindow):
 
         cfg = self.db.get_config()
         snd = SoundManager(self.db)
+
+
+        # ── Import / Export ──────────────────────────────────────────
+        grp_io = QGroupBox("📁 Backup & Transfer")
+        io_layout = QHBoxLayout(grp_io)
+        btn_export = QPushButton("💾 Export Data")
+        btn_export.setObjectName("btn_secondary")
+        btn_export.clicked.connect(lambda: self._export_data())
+        btn_import = QPushButton("📂 Import Data")
+        btn_import.setObjectName("btn_secondary")
+        btn_import.clicked.connect(lambda: self._import_data())
+        io_layout.addWidget(btn_export)
+        io_layout.addWidget(btn_import)
+        io_layout.addStretch()
+        layout.addWidget(grp_io)
 
         # ── Timing ───────────────────────────────────────────────────────────
         grp_t = QGroupBox("⏱️ Timing"); form = QFormLayout(grp_t)
@@ -1019,118 +1156,18 @@ class ManagementPanel(QMainWindow):
         return w
     
     #...................................................
+    def _export_data(self):
+        export_data(self.db, self)
 
-    
+    def _import_data(self):
+        if import_data(self.db, self):
+            self._load_tasks()          # Refresh tasks tab
+            self._load_stats()          # Refresh stats tab
+            # Also refresh widget if needed
+            if self.widget_ref:
+                self.widget_ref._apply_style()
+        
 
-    def _populate_dayplan(self):
-        container = QWidget(); container.setStyleSheet("background:transparent;")
-        cl = QVBoxLayout(container); cl.setSpacing(10)
-
-        if not self._analysis_result.day_plans:
-            lbl = QLabel("No work days to plan."); lbl.setObjectName("sub")
-            cl.addWidget(lbl)
-        else:
-            max_min = max((dp.work_min for dp in self._analysis_result.day_plans), default=1)
-            for dp in self._analysis_result.day_plans:
-                card = QFrame(); card.setObjectName("day_card")
-                cl2  = QVBoxLayout(card)
-                cl2.setContentsMargins(14, 10, 14, 10); cl2.setSpacing(6)
-
-                is_today = dp.date == date.today()
-                lbl_date = QLabel(
-                    f"📅 {dp.date.strftime('%A, %b %d')}" + (" — TODAY" if is_today else ""))
-                lbl_date.setStyleSheet(
-                    "font-size:13px;font-weight:bold;color:#89b4fa;background:transparent;")
-                cl2.addWidget(lbl_date)
-
-                pb = QProgressBar()
-                pb.setRange(0, max(max_min, 1)); pb.setValue(dp.work_min)
-                pb.setTextVisible(False); pb.setFixedHeight(6)
-                cl2.addWidget(pb)
-
-                h, m = divmod(dp.work_min, 60)
-                lbl_s = QLabel(f"⏱ {h}h {m}m work  ·  📌 {len(dp.task_ids)} task(s)")
-                lbl_s.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
-                cl2.addWidget(lbl_s)
-
-                names = []
-                for s in dp.slots:
-                    if s["type"] == "work" and s.get("task_title") \
-                            and s["task_title"] not in names:
-                        names.append(s["task_title"])
-                if names:
-                    lbl_t = QLabel("  →  " + "  |  ".join(t[:24] for t in names))
-                    lbl_t.setStyleSheet(
-                        "font-size:11px;color:#7f849c;background:transparent;")
-                    cl2.addWidget(lbl_t)
-
-                cl.addWidget(card)
-
-        cl.addStretch()
-        self._dayplan_scroll.setWidget(container)
-
-    def _populate_ranking(self):
-        COLORS     = {1: "#a6e3a1", 2: "#89b4fa", 3: "#fab387", 4: "#f38ba8"}
-        PRI_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
-
-        container = QWidget(); container.setStyleSheet("background:transparent;")
-        cl = QVBoxLayout(container); cl.setSpacing(6)
-
-        max_score = max((s.score for s in self._analysis_result.scored_tasks), default=1)
-
-        for rank, st in enumerate(self._analysis_result.scored_tasks, 1):
-            card      = QFrame(); card.setObjectName("day_card")
-            pri_color = COLORS.get(st.task.get("priority", 2), "#89b4fa")
-            card.setStyleSheet(
-                f"QFrame#day_card{{background:#252535;border-radius:10px;"
-                f"border-left:3px solid {pri_color};}}")
-            row = QHBoxLayout(card)
-            row.setContentsMargins(14, 8, 14, 8); row.setSpacing(12)
-
-            lbl_rank = QLabel(f"#{rank}")
-            lbl_rank.setStyleSheet(
-                f"font-size:15px;font-weight:bold;color:{pri_color};background:transparent;")
-            lbl_rank.setFixedWidth(32)
-            row.addWidget(lbl_rank)
-
-            info = QVBoxLayout(); info.setSpacing(2)
-            category = st.task.get("category", "General")
-            title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + f"{st.task['title']} ({category})"
-            lbl_title = QLabel(title_txt)
-            lbl_title.setStyleSheet(
-                "font-size:13px;font-weight:bold;color:#cdd6f4;background:transparent;")
-            info.addWidget(lbl_title)
-
-            h, m   = divmod(st.remaining_min, 60)
-            dl_str = st.task.get("deadline", "")[:16].replace("T", " ")
-            meta   = f"⏱ {h}h {m}m left  ·  Priority: {PRI_LABELS.get(st.task.get('priority',2),'')}"
-            if dl_str:
-                meta += f"  ·  Deadline: {dl_str}"
-            if not st.feasible:
-                dh, dm2 = divmod(st.deficit_min, 60)
-                meta += f"  ·  ❌ short {dh}h {dm2}m"
-            lbl_meta = QLabel(meta)
-            lbl_meta.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;")
-            info.addWidget(lbl_meta)
-            row.addLayout(info); row.addStretch()
-
-            sc = QVBoxLayout(); sc.setSpacing(2)
-            pb = QProgressBar()
-            pb.setRange(0, max(int(max_score * 10), 1))
-            pb.setValue(int(st.score * 10))
-            pb.setTextVisible(False); pb.setFixedSize(60, 6)
-            pb.setStyleSheet(
-                f"QProgressBar{{background:#313244;border-radius:3px;}}"
-                f"QProgressBar::chunk{{background:{pri_color};border-radius:3px;}}")
-            lbl_sc = QLabel(f"{st.score:.1f}")
-            lbl_sc.setStyleSheet(f"font-size:10px;color:{pri_color};background:transparent;")
-            lbl_sc.setAlignment(Qt.AlignCenter)
-            sc.addWidget(pb); sc.addWidget(lbl_sc)
-            row.addLayout(sc)
-            cl.addWidget(card)
-
-        cl.addStretch()
-        self._ranking_scroll.setWidget(container)
 
     #...................................................
 
