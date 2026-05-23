@@ -67,6 +67,15 @@ class ExpandButton(QWidget):
             self._mini._hover_timer.start(300)
 
 
+
+
+
+
+
+
+
+
+
 class MiniWidget(QWidget):
     def __init__(self, parent_widget: "DesktopWidget"):
         super().__init__()
@@ -93,6 +102,10 @@ class MiniWidget(QWidget):
 
         self._setup_window()
         self._setup_ui()
+
+
+
+
         # ----- Tooltip سفارشی -----
         self._custom_tooltip = QLabel("", self)
         self._custom_tooltip.setWindowFlags(Qt.ToolTip  | Qt.FramelessWindowHint)
@@ -113,6 +126,10 @@ class MiniWidget(QWidget):
         self.expand_btn = ExpandButton(self)
 
         self._sync()
+        self._apply_scale()   # ← اضافه شود
+
+
+
 
 
 
@@ -238,6 +255,53 @@ class MiniWidget(QWidget):
             /* hover حذف شد */
         """)
 
+    def _apply_scale(self):
+        cfg = self._pw.db.get_config()
+        scale = cfg.get("ui_scale", 1.0)
+        base_size = int(120 * scale)
+        self.setFixedSize(base_size, base_size)
+        
+        # مقیاس فونت‌ها
+        font_timer = self.lbl_timer.font()
+        font_timer.setPointSize(int(14 * scale))
+        self.lbl_timer.setFont(font_timer)
+        
+        icon_size = int(32 * scale)
+        self.lbl_icon.setFixedSize(icon_size, icon_size)
+        self.lbl_icon.setStyleSheet(f"font-size: {int(24 * scale)}px; background: transparent;")
+        
+        # نوار پیشرفت
+        pb_width = int(50 * scale)
+        pb_height = int(4 * scale)
+        self.slot_progress_bar.setFixedSize(pb_width, pb_height)
+        
+        # دکمه pause
+        btn_size = int(28 * scale)
+        self.btn_pause.setFixedSize(btn_size, btn_size)
+        self.btn_pause.setStyleSheet(f"font-size: {int(14 * scale)}px;")
+        
+        # دکمه expand (اگر ساخته شده باشد) - اندازه و موقعیت
+        # در متد _apply_scale، قسمت expand_btn را عوض کنید
+        if hasattr(self, 'expand_btn'):
+            exp_size = int(24 * scale)
+            self.expand_btn.setFixedSize(exp_size, exp_size)
+            self.expand_btn.btn.setFixedSize(exp_size, exp_size)
+            # استایل کامل را با مقادیر مقیاس‌بندی شده تنظیم کن
+            self.expand_btn.btn.setStyleSheet(f"""
+                QPushButton#mini_expand_slide {{
+                    background: #1e1e2e;
+                    color: #89b4fa;
+                    border: 1px solid #45475a;
+                    border-radius: {exp_size // 2}px;
+                    font-size: {int(14 * scale)}px;
+                }}
+                QPushButton#mini_expand_slide:hover {{
+                    background: #313244;
+                    color: #cdd6f4;
+                }}
+            """)
+            self._update_expand_position()
+
     # ──────────────── رویدادهای موس ────────────────
      # ──────────────── رویدادهای موس برای هاور ویجت ────────────────
     def enterEvent(self, event):
@@ -285,10 +349,12 @@ class MiniWidget(QWidget):
     # ──────────────── موقعیت دکمه expand ────────────────
     def _update_expand_position(self):
         if self.expand_btn.isVisible():
-            # اگر انیمیشن مخفی‌سازی در حال اجراست، موقعیت را به‌روز نکن (جلوگیری از پرش)
             if self._hide_anim and self._hide_anim.state() == QPropertyAnimation.Running:
                 return
-            target_x = self.pos().x() + self.width() + 4
+            cfg = self._pw.db.get_config()
+            scale = cfg.get("ui_scale", 1.0)
+            offset = int(4 * scale)
+            target_x = self.pos().x() + self.width() + offset
             target_y = self.pos().y() + (self.height() - self.expand_btn.height()) // 2
             self.expand_btn.move(target_x, target_y)
 
@@ -398,7 +464,7 @@ class MiniWidget(QWidget):
         slot = engine.current_slot
 
         if state == "idle":
-            self.lbl_icon.setText("▶")
+            self.lbl_icon.setText("🚀")
             self.lbl_timer.setText("Start")
             self.lbl_timer.setStyleSheet("color: #a6e3a1;")
             self.slot_progress_bar.setValue(0)

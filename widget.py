@@ -624,4 +624,9 @@ class DesktopWidget(QWidget):
         self.slot_progress.setFixedHeight(pb_h)
         self.session_progress.setFixedHeight(pb_h2)
 
+        if hasattr(self, '_mini') and self._mini:
+            self._mini._apply_scale()
+            self._mini._update_expand_position()
+            self._mini.update()   # بازکشی مجدد
+
 
