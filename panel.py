@@ -89,6 +89,12 @@ class ManagementPanel(QMainWindow):
 
         def tb(label, primary=False):
             b = QPushButton(label); b.setObjectName("btn_primary" if primary else "btn_secondary"); return b
+        
+        self.btn_select_all = QPushButton("☑ Select All")
+        self.btn_select_all.setObjectName("btn_secondary")
+        self.btn_select_all.setCheckable(True)
+        self.btn_select_all.clicked.connect(self._toggle_select_all)
+        toolbar.addWidget(self.btn_select_all)
 
         btn_add      = tb("➕ New Task", True)
         btn_cat_mgr  = tb("📦 Manage Categories")
@@ -129,7 +135,7 @@ class ManagementPanel(QMainWindow):
         self._load_tasks()
         return w
     
-
+    
     def _build_bulk_bar(self) -> QWidget:
         bar = QFrame(); bar.setObjectName("bulk_bar")
         bar.setStyleSheet(
@@ -172,6 +178,21 @@ class ManagementPanel(QMainWindow):
         row.addWidget(btn_clear)
 
         return bar
+    
+    def _toggle_select_all(self, checked: bool):
+        """انتخاب/عدم انتخاب همه تسک‌ها در همه گروه‌ها"""
+        self._selected_ids.clear()
+        if checked:
+            for group in self._group_widgets:
+                group.set_group_selected(True)
+                for row in group._task_rows:
+                    self._selected_ids.add(row.task["id"])
+        else:
+            for group in self._group_widgets:
+                group.set_group_selected(False)
+        self._update_bulk_bar()
+        # وضعیت دکمه Select All را هماهنگ می‌کنیم (اگر همه تسک‌ها انتخاب شدند، دکمه باقی بماند)
+        self.btn_select_all.setChecked(checked)
 
     def _update_bulk_bar(self):
         count = len(self._selected_ids)
@@ -318,6 +339,10 @@ class ManagementPanel(QMainWindow):
         for t in tasks:
             cat = t.get("category") or "General"
             groups.setdefault(cat, []).append(t)
+        # بازنشانی انتخاب‌ها (چون تسک‌ها دوباره ساخته شدند)
+        self._selected_ids.clear()
+        self._update_bulk_bar()
+        self.btn_select_all.setChecked(False)
 
         def gsort(item):
             cat, ts = item
@@ -379,6 +404,21 @@ class ManagementPanel(QMainWindow):
         dlg = TaskDialog(self.db, task_id=task_id, parent=self)
         if dlg.exec_() == QDialog.Accepted: self._load_tasks()
 
+    def _duplicate_task(self, task_id: str):
+        task = self.db.get_task_by_id(task_id)
+        if not task:
+            return
+        self.db.add_task(
+            title=task["title"],
+            estimated_minutes=task.get("estimated_minutes", 30),
+            priority=task.get("priority", 2),
+            deadline=task.get("deadline", ""),
+            category=task.get("category", "General"),
+            notes=task.get("notes", ""),
+            excluded=task.get("excluded", False),
+        )
+        self._load_tasks()
+        
     def _delete_task(self, task_id:str):
         task = self.db.get_task_by_id(task_id)
         if not task: return

@@ -35,10 +35,11 @@ DARK_MSG = """
 
 class TaskRowWidget(QFrame):
 
-    def __init__(self, task: dict, panel: "ManagementPanel"):
+    def __init__(self, task: dict, panel: "ManagementPanel", group: "CategoryGroupWidget" = None):
         super().__init__()
         self.task  = task
         self.panel = panel
+        self.group = group  # ذخیره گروه والد
         self.setObjectName("task_row")
         self._build()
 
@@ -133,6 +134,10 @@ class TaskRowWidget(QFrame):
 
         btn_edit = _btn("✏️","Edit"); btn_edit.clicked.connect(lambda: self.panel._open_edit_dialog(tid))
 
+                # در متد _build، بعد از btn_edit:
+        btn_dup = _btn("📋", "Duplicate Task"); btn_dup.clicked.connect(lambda: self.panel._duplicate_task(tid))
+        btn_col.addWidget(btn_dup)
+
         if is_done:
             btn_rv = _btn("↩️","Revert to In Progress")
             btn_rv.clicked.connect(lambda: self.panel._revert_task(tid))
@@ -164,10 +169,11 @@ class TaskRowWidget(QFrame):
         else:
             self.panel._selected_ids.discard(tid)
         self.panel._update_bulk_bar()
+        # به‌روزرسانی وضعیت چک‌باکس گروه
+        if self.group:
+            self.group.update_group_checkbox()
         # highlight ردیف
-        self.setStyleSheet(
-            "TaskRowWidget{background:#2a2a45;border-radius:8px;}" if checked else ""
-        )
+        self.setStyleSheet("TaskRowWidget{background:#2a2a45;border-radius:8px;}" if checked else "")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -183,7 +189,10 @@ class CategoryGroupWidget(QWidget):
         self.tasks        = tasks
         self.panel        = panel
         self.accent_color = accent_color
+        self._task_rows = []  # لیست برای نگهداری TaskRowWidgetها
         self._expanded    = expanded
+        self._updating = False          # ← اضافه شود
+
         self._build()
 
     def _build(self):
@@ -202,6 +211,28 @@ class CategoryGroupWidget(QWidget):
         self.lbl_arrow = QLabel("▼" if self._expanded else "▶")
         self.lbl_arrow.setStyleSheet(f"color:{self.accent_color};font-size:12px;background:transparent;")
         self.lbl_arrow.setFixedWidth(16); h.addWidget(self.lbl_arrow)
+
+        #########################################
+            # در متد _build کلاس CategoryGroupWidget، بعد از lbl_arrow و قبل از lbl_name:
+
+        self.chk_group = QCheckBox()
+        self.chk_group.setObjectName("group_checkbox")
+        self.chk_group.setFixedSize(18, 18)
+        self.chk_group.setStyleSheet(f"""
+            QCheckBox::indicator {{
+                width: 16px; height: 16px; border-radius: 4px;
+                border: 1px solid {self.accent_color};
+                background: #1e1e2e;
+            }}
+            QCheckBox::indicator:checked {{
+                background: {self.accent_color};
+            }}
+        """)
+        self.chk_group.stateChanged.connect(self._on_group_select)
+        h.addWidget(self.chk_group)
+
+        #########################################
+
 
         lbl_name = QLabel(self.category)
         lbl_name.setStyleSheet(f"font-size:14px;font-weight:bold;color:{self.accent_color};background:transparent;")
@@ -243,7 +274,9 @@ class CategoryGroupWidget(QWidget):
         self.content.setStyleSheet("background:transparent;")
         cl = QVBoxLayout(self.content); cl.setContentsMargins(8,4,0,0); cl.setSpacing(3)
         for task in self.tasks:
-            cl.addWidget(TaskRowWidget(task, self.panel))
+            row = TaskRowWidget(task, self.panel, group=self)  # ارجاع به گروه
+            self._task_rows.append(row)
+            cl.addWidget(row)
 
         btn_add = QPushButton(f"  ➕  Add task to '{self.category}'")
         btn_add.setObjectName("btn_inline_add"); btn_add.setCursor(Qt.PointingHandCursor)
@@ -258,6 +291,62 @@ class CategoryGroupWidget(QWidget):
         self._expanded = not self._expanded
         self.lbl_arrow.setText("▼" if self._expanded else "▶")
         self.content.setVisible(self._expanded)
+
+
+    def _on_group_select(self, state):
+        if self._updating:
+            return
+        self._updating = True
+        
+        selected = (state == Qt.Checked)
+        
+        # تغییر وضعیت همه‌ی تسک‌ها بدون ارسال سیگنال
+        for row in self._task_rows:
+            row.chk_select.blockSignals(True)
+            row.chk_select.setChecked(selected)
+            row.chk_select.blockSignals(False)
+        
+        # به‌روزرسانی مجموعه انتخاب‌ها در پنل
+        self.panel._selected_ids.clear()
+        if selected:
+            for row in self._task_rows:
+                self.panel._selected_ids.add(row.task["id"])
+        self.panel._update_bulk_bar()
+        
+        self._updating = False
+
+    def update_group_checkbox(self):
+        if self._updating:
+            return
+        if not self._task_rows:
+            return
+        
+        all_checked = all(row.chk_select.isChecked() for row in self._task_rows)
+        current = self.chk_group.isChecked()
+        
+        if all_checked != current:
+            self._updating = True
+            self.chk_group.blockSignals(True)
+            self.chk_group.setChecked(all_checked)
+            self.chk_group.blockSignals(False)
+            self._updating = False
+
+    def set_group_selected(self, selected: bool):
+        if self._updating:
+            return
+        self._updating = True
+        
+        for row in self._task_rows:
+            row.chk_select.blockSignals(True)
+            row.chk_select.setChecked(selected)
+            row.chk_select.blockSignals(False)
+        
+        # هماهنگ‌سازی چک‌باکس گروه بدون ارسال سیگنال
+        self.chk_group.blockSignals(True)
+        self.chk_group.setChecked(selected)
+        self.chk_group.blockSignals(False)
+        
+        self._updating = False
 
     def expand(self):   self._expanded=True;  self.lbl_arrow.setText("▼"); self.content.setVisible(True)
     def collapse(self): self._expanded=False; self.lbl_arrow.setText("▶"); self.content.setVisible(False)
@@ -454,6 +543,13 @@ class TaskDialog(QDialog):
 
         self.inp_notes = QTextEdit(); self.inp_notes.setPlaceholderText("Notes (optional)"); self.inp_notes.setMaximumHeight(80)
 
+        # بعد از layout.addRow("", self.chk_exclude) اضافه شود:
+        self.spin_copies = QSpinBox()
+        self.spin_copies.setRange(1, 20)
+        self.spin_copies.setValue(1)
+        self.spin_copies.setToolTip("Number of copies to create (including this one). Titles will be numbered.")
+        layout.addRow("Number of copies:", self.spin_copies)
+
         self.chk_exclude = QCheckBox("Exclude from schedule (won't appear in daily plan)")
         self.chk_exclude.setChecked(True)
 
@@ -488,24 +584,44 @@ class TaskDialog(QDialog):
         self.inp_notes.setPlainText(t.get("notes",""))
         self.chk_exclude.setChecked(t.get("excluded", False))
 
+        self.spin_copies.setEnabled(False)
+        self.spin_copies.setToolTip("Cannot change number of copies when editing an existing task")
+
+
 
     def _save(self):
         title = self.inp_title.text().strip()
         if not title:
             mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
-            mb.setWindowTitle("Error"); mb.setText("Title cannot be empty"); mb.exec_(); return
+            mb.setWindowTitle("Error"); mb.setText("Title cannot be empty"); mb.exec_()
+            return
+
         deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
         priority = self.inp_priority.currentData()
         category = self.inp_category.currentText().strip() or "General"
+        notes = self.inp_notes.toPlainText().strip()
         excluded = self.chk_exclude.isChecked()
-        if self.task_id:
+        copies = self.spin_copies.value()
+
+        if self.task_id:  # حالت ویرایش
             self.db.update_task(self.task_id, title=title, estimated_minutes=self.inp_est.value(),
-                priority=priority, deadline=deadline, category=category,
-                notes=self.inp_notes.toPlainText().strip(), excluded=excluded)
-        else:
-            self.db.add_task(title=title, estimated_minutes=self.inp_est.value(),
-                priority=priority, deadline=deadline, category=category,
-                notes=self.inp_notes.toPlainText().strip(), excluded=excluded)
+                                priority=priority, deadline=deadline, category=category,
+                                notes=notes, excluded=excluded)
+        else:  # حالت جدید
+            for i in range(1, copies + 1):
+                if copies == 1:
+                    new_title = title
+                else:
+                    new_title = f"{title} ({i})"
+                self.db.add_task(
+                    title=new_title,
+                    estimated_minutes=self.inp_est.value(),
+                    priority=priority,
+                    deadline=deadline,
+                    category=category,
+                    notes=notes,
+                    excluded=excluded,
+                )
         self.accept()
 
     def _apply_style(self):
