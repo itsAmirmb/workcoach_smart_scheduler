@@ -9,6 +9,7 @@ from timer_engine import TimerEngine
 
 from PyQt5.QtCore import QEvent, QPoint
 from PyQt5.QtWidgets import QToolTip
+from theme import Theme
 
 DRAG_THRESHOLD = 5              # آستانه حرکت (پیکسل)
 
@@ -38,18 +39,17 @@ class ExpandButton(QWidget):
         self.btn.setObjectName("mini_expand_slide")
         self.btn.setFixedSize(24, 24)
         self.btn.clicked.connect(self._mini._expand)
-        self.btn.setStyleSheet("""
-            QPushButton#mini_expand_slide {
-                background: #1e1e2e;
-                color: #89b4fa;
-                border: 1px solid #45475a;
-                border-radius: 12px;
-                font-size: 14px;
-            }
-            QPushButton#mini_expand_slide:hover {
-                background: #313244;
-                color: #cdd6f4;
-            }
+        self.btn.setStyleSheet(f"""
+            QPushButton#mini_expand_slide {{
+                background: {Theme.color('bg_base')};
+                color: {Theme.color('accent')};
+                border: 1px solid {Theme.color('border_focus')};
+                border-radius: 12px; font-size: 14px;
+            }}
+            QPushButton#mini_expand_slide:hover {{
+                background: {Theme.color('bg_surface0')};
+                color: {Theme.color('text')};
+            }}
         """)
         self.hide()
 
@@ -109,16 +109,14 @@ class MiniWidget(QWidget):
         # ----- Tooltip سفارشی -----
         self._custom_tooltip = QLabel("", self)
         self._custom_tooltip.setWindowFlags(Qt.ToolTip  | Qt.FramelessWindowHint)
-        self._custom_tooltip.setStyleSheet("""
-            QLabel {
-                background-color: #1e1e2e;
-                color: #cdd6f4;
-                border: 1px solid #45475a;
-                border-radius: 6px;
-                font-family: 'Segoe UI';
-                font-size: 8pt;
-                padding: 5px 8px;
-            }
+        self._custom_tooltip.setStyleSheet(f"""
+            QLabel {{
+                background-color: {Theme.color('bg_base')};
+                color: {Theme.color('text')};
+                border: 1px solid {Theme.color('border_focus')};
+                border-radius: 6px; font-family: 'Segoe UI';
+                font-size: 8pt; padding: 5px 8px;
+            }}
         """)
         self._custom_tooltip.hide()
         # نصب event filter روی lbl_icon برای ردیابی ورود/خروج موس
@@ -208,7 +206,7 @@ class MiniWidget(QWidget):
         self.lbl_timer.setAlignment(Qt.AlignCenter)
         font = QFont("Segoe UI", 14, QFont.Bold)
         self.lbl_timer.setFont(font)
-        self.lbl_timer.setStyleSheet("color: #cdd6f4; background: transparent;")
+        self.lbl_timer.setStyleSheet(f"color: {Theme.color('text')}; background: transparent;")
         layout.addWidget(self.lbl_timer, alignment=Qt.AlignCenter)
 
         self.slot_progress_bar = QProgressBar()
@@ -216,15 +214,9 @@ class MiniWidget(QWidget):
         self.slot_progress_bar.setValue(0)
         self.slot_progress_bar.setTextVisible(False)
         self.slot_progress_bar.setFixedSize(50, 4)
-        self.slot_progress_bar.setStyleSheet("""
-            QProgressBar {
-                background: #313244;
-                border-radius: 2px;
-            }
-            QProgressBar::chunk {
-                background: #89b4fa;
-                border-radius: 2px;
-            }
+        self.slot_progress_bar.setStyleSheet(f"""
+            QProgressBar {{ background: {Theme.color('bg_surface0')}; border-radius: 2px; }}
+            QProgressBar::chunk {{ background: {Theme.color('accent')}; border-radius: 2px; }}
         """)
         layout.addWidget(self.slot_progress_bar, alignment=Qt.AlignCenter)
 
@@ -243,18 +235,13 @@ class MiniWidget(QWidget):
         self._apply_style()
 
     def _apply_style(self):
-        # حذف افکت hover از دکمه مکث (طبق درخواست: غیرفعال کردن hover دکمه استاپ و استارت مجدد)
-        self.setStyleSheet("""
-            QPushButton#mini_ctrl {
-                background: #313244;
-                color: #cdd6f4;
-                border: none;
-                border-radius: 14px;
-                font-size: 14px;
-            }
-            /* hover حذف شد */
+        self.setStyleSheet(f"""
+            QPushButton#mini_ctrl {{
+                background: {Theme.color('bg_surface0')};
+                color: {Theme.color('text')};
+                border: none; border-radius: 14px; font-size: 14px;
+            }}
         """)
-
     def _apply_scale(self):
         cfg = self._pw.db.get_config()
         scale = cfg.get("ui_scale", 1.0)
@@ -268,7 +255,8 @@ class MiniWidget(QWidget):
         
         icon_size = int(32 * scale)
         self.lbl_icon.setFixedSize(icon_size, icon_size)
-        self.lbl_icon.setStyleSheet(f"font-size: {int(24 * scale)}px; background: transparent;")
+        # Added color: {Theme.color('text')};"   check later
+        self.lbl_icon.setStyleSheet(f"font-size: {int(24 * scale)}px; background: transparent; color: {Theme.color('text')};")
         
         # نوار پیشرفت
         pb_width = int(50 * scale)
@@ -286,18 +274,17 @@ class MiniWidget(QWidget):
             exp_size = int(24 * scale)
             self.expand_btn.setFixedSize(exp_size, exp_size)
             self.expand_btn.btn.setFixedSize(exp_size, exp_size)
-            # استایل کامل را با مقادیر مقیاس‌بندی شده تنظیم کن
             self.expand_btn.btn.setStyleSheet(f"""
                 QPushButton#mini_expand_slide {{
-                    background: #1e1e2e;
-                    color: #89b4fa;
-                    border: 1px solid #45475a;
+                    background: {Theme.color('bg_base')};
+                    color: {Theme.color('accent')};
+                    border: 1px solid {Theme.color('border_focus')};
                     border-radius: {exp_size // 2}px;
                     font-size: {int(14 * scale)}px;
                 }}
                 QPushButton#mini_expand_slide:hover {{
-                    background: #313244;
-                    color: #cdd6f4;
+                    background: {Theme.color('bg_surface0')};
+                    color: {Theme.color('text')};
                 }}
             """)
             self._update_expand_position()
@@ -466,7 +453,7 @@ class MiniWidget(QWidget):
         if state == "idle":
             self.lbl_icon.setText("🚀")
             self.lbl_timer.setText("Start")
-            self.lbl_timer.setStyleSheet("color: #a6e3a1;")
+            self.lbl_timer.setStyleSheet(f"color: {Theme.color('green')};")
             self.slot_progress_bar.setValue(0)
             self.btn_pause.setVisible(False)
             self.update()
@@ -475,7 +462,7 @@ class MiniWidget(QWidget):
         if state == "waiting":
             self.lbl_icon.setText("✓")
             self.lbl_timer.setText("Ready")
-            self.lbl_timer.setStyleSheet("color: #fab387;")
+            self.lbl_timer.setStyleSheet(f"color: {Theme.color('peach')};")
             self.slot_progress_bar.setValue(0)
             self.btn_pause.setVisible(False)
             self.update()
@@ -501,12 +488,12 @@ class MiniWidget(QWidget):
         self.lbl_timer.setText(f"{m:02d}:{s:02d}")
 
         deadline_str = slot.get("deadline", "") if slot else ""
-        color = "#cdd6f4"
+        color = Theme.color("text")
         if deadline_str and slot and slot["type"] == "work":
             try:
                 from datetime import datetime, date
                 if datetime.fromisoformat(deadline_str).date() == date.today():
-                    color = "#f38ba8"
+                    color = Theme.color("red")
             except Exception:
                 pass
         self.lbl_timer.setStyleSheet(f"color: {color};")
@@ -634,7 +621,7 @@ class MiniWidget(QWidget):
         rect = self.rect()
         cfg = self._pw.db.get_config()
         alpha = 210 if cfg.get("widget_transparent_bg", True) else 255
-        bg_color = QColor(30, 30, 46, alpha)
+        bg_color = Theme.qcolor("bg_base", alpha)
 
         # پس‌زمینه دایره‌ای
         p.setBrush(bg_color)
@@ -642,7 +629,7 @@ class MiniWidget(QWidget):
         p.drawEllipse(rect)
 
         # حاشیه ثابت (مشکی روشن)
-        p.setPen(QPen(QColor(69, 71, 90, 180), 1))
+        p.setPen(QPen(Theme.qcolor("border", 180), 1))
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(rect.adjusted(1, 1, -1, -1))
 
@@ -651,13 +638,13 @@ class MiniWidget(QWidget):
         state = engine.state
 
         if state == "idle":
-            pen = QPen(QColor(166, 227, 161, 220), 4)
+            pen = QPen(Theme.qcolor("green", 220), 4)
             pen.setCapStyle(Qt.RoundCap)
             p.setPen(pen)
             ring_rect = rect.adjusted(4, 4, -4, -4)
             p.drawEllipse(ring_rect)
         elif state == "waiting":
-            pen = QPen(QColor(250, 179, 135, 220), 4)
+            pen = QPen(Theme.qcolor("peach", 220), 4)
             pen.setCapStyle(Qt.RoundCap)
             p.setPen(pen)
             ring_rect = rect.adjusted(4, 4, -4, -4)
@@ -667,7 +654,7 @@ class MiniWidget(QWidget):
                 angle = int(360 * self._ring_progress / 100.0)
                 start_angle = -90 * 16
                 span_angle = -angle * 16
-                pen = QPen(QColor(166, 227, 161, 220), 4)
+                pen = QPen(Theme.qcolor("green", 220), 4)
                 pen.setCapStyle(Qt.RoundCap)
                 p.setPen(pen)
                 ring_rect = rect.adjusted(4, 4, -4, -4)
@@ -675,7 +662,7 @@ class MiniWidget(QWidget):
 
         # اضافه شده: حلقه هاور (در صورت hover بودن و ضخامت > 0)
         if self._hover_pen_width > 0.0:
-            pen = QPen(QColor(137, 180, 250, 180), self._hover_pen_width)  # رنگ آبی ملایم
+            pen = QPen(Theme.qcolor("accent", 180), self._hover_pen_width)  # رنگ آبی ملایم
             pen.setCapStyle(Qt.RoundCap)
             p.setPen(pen)
             # حلقه را کمی بیرون‌تر از حلقه اصلی رسم می‌کنیم

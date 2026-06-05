@@ -17,35 +17,16 @@ from PyQt5.QtCore import Qt, QSize, QRectF
 from PyQt5.QtGui import QColor
 
 from planner_setup_dialog import PlannerSetupDialog
+from theme import Theme
 
-PRIORITY_COLORS = {1: "#a6e3a1", 2: "#89b4fa", 3: "#fab387", 4: "#f38ba8"}
+def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
+
 PRIORITY_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
 
 # Break accent colors
 SHORT_BREAK_COLOR = "#89b4fa"   # blue
 LONG_BREAK_COLOR  = "#a6e3a1"   # green
 
-DARK = """
-    QDialog,QWidget{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';}
-    QLabel{background:transparent;}
-    QComboBox{background:#313244;color:#cdd6f4;border:1px solid #45475a;border-radius:6px;padding:5px;}
-    QComboBox::drop-down{border:none;}
-    QComboBox QAbstractItemView{background:#313244;color:#cdd6f4;selection-background-color:#45475a;}
-    QPushButton#btn_primary{background:#89b4fa;color:#1e1e2e;border:none;border-radius:8px;padding:8px 20px;font-weight:bold;}
-    QPushButton#btn_primary:hover{background:#b4d0fa;}
-    QPushButton#btn_secondary{background:#313244;color:#cdd6f4;border:none;border-radius:8px;padding:8px 16px;}
-    QPushButton#btn_secondary:hover{background:#45475a;}
-    QPushButton#btn_move{background:#45475a;color:#cdd6f4;border:none;border-radius:6px;font-size:12px;}
-    QPushButton#btn_move:hover{background:#585b70;}
-    QPushButton#btn_move:disabled{color:#313244;background:#252535;}
-    QPushButton#btn_skip{background:#f38ba822;color:#f38ba8;border:1px solid #f38ba844;border-radius:6px;}
-    QPushButton#btn_skip:hover{background:#f38ba844;}
-    QPushButton#btn_restore{background:#a6e3a122;color:#a6e3a1;border:1px solid #a6e3a144;border-radius:6px;}
-    QPushButton#btn_restore:hover{background:#a6e3a144;}
-    QLabel#title{font-size:15px;font-weight:bold;color:#cdd6f4;}
-    QLabel#hint{font-size:11px;color:#7f849c;}
-    QLabel#summary{font-size:12px;color:#a6adc8;background:#181825;border-radius:6px;padding:8px;}
-"""
 
 PRESETS = [
     ("— Select preset —",           None),
@@ -105,7 +86,7 @@ class SlotRowWidget(QWidget):
         num = QLabel(f"{idx+1}")
         num.setFixedWidth(22)
         num.setAlignment(Qt.AlignCenter)
-        num.setStyleSheet("color:#89b4fa;font-size:11px;background:transparent;")
+        num.setStyleSheet(f"color:{Theme.color('accent')};font-size:11px;background:transparent;")
         layout.addWidget(num)
 
         # ── icon ──────────────────────────────────────────────────────────────
@@ -120,13 +101,13 @@ class SlotRowWidget(QWidget):
 
         if is_work:
             pri   = slot.get("task_priority", 2)
-            color = PRIORITY_COLORS.get(pri, "#89b4fa")
+            color = PRIORITY_COLORS().get(pri, Theme.color("accent"))
 
             # Title
             prefix    = ("✅ " if is_done else "▶ " if is_current else "🚫 " if is_skipped else "")
             title_txt = prefix + (slot.get("task_title") or "Task")
             t_lbl     = QLabel(title_txt)
-            title_color = "#45475a" if (is_done or is_skipped) else "#cdd6f4"
+            title_color = Theme.color("bg_surface1") if (is_done or is_skipped) else Theme.color("text")
             decoration  = "text-decoration:line-through;" if (is_done or is_skipped) else ""
             t_lbl.setStyleSheet(
                 f"font-size:13px;font-weight:bold;color:{title_color};"
@@ -191,7 +172,7 @@ class SlotOrderDialog(QDialog):
         self.resize(580, max_height)
 
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
-        self.setStyleSheet(DARK)
+        self.setStyleSheet(Theme.get("slot_order"))
         self._build_ui()
         self._populate()
         self._apply_anti_fatigue()
@@ -222,7 +203,7 @@ class SlotOrderDialog(QDialog):
         # Preset picker
         row_pre = QHBoxLayout()
         lbl_pre = QLabel("Quick preset:")
-        lbl_pre.setStyleSheet("color:#a6adc8;font-size:12px;background:transparent;")
+        lbl_pre.setStyleSheet(f"color:{Theme.color('text_sub')};font-size:12px;background:transparent;")
         row_pre.addWidget(lbl_pre)
         self.cmb = QComboBox()
         for label, _ in PRESETS:
@@ -243,11 +224,11 @@ class SlotOrderDialog(QDialog):
         self.lw.setDragDropMode(QAbstractItemView.NoDragDrop)
         self.lw.setSelectionMode(QAbstractItemView.SingleSelection)
         self.lw.setSpacing(2)
-        self.lw.setStyleSheet("""
-            QListWidget{background:#181825;border:1px solid #313244;border-radius:8px;outline:none;}
-            QListWidget::item{background:#1e1e2e;border-radius:6px;margin:2px 4px;}
-            QListWidget::item:selected{background:#252540;border:1px solid #89b4fa;}
-            QListWidget::item:hover{background:#252535;}
+        self.lw.setStyleSheet(f"""
+            QListWidget{{background:{Theme.color('bg_mantle')};border:1px solid {Theme.color('border')};border-radius:8px;outline:none;}}
+            QListWidget::item{{background:{Theme.color('bg_base')};border-radius:6px;margin:2px 4px;}}
+            QListWidget::item:selected{{background:{Theme.color('bg_card_alt')};border:1px solid {Theme.color('accent')};}}
+            QListWidget::item:hover{{background:{Theme.color('bg_row_hover')};}}
         """)
         self.lw.currentRowChanged.connect(self._update_btns)
 
@@ -472,7 +453,7 @@ class SlotOrderDialog(QDialog):
     # ══════════════════════════════════════════════════════════════════════════
 
     def _reset(self):
-        mb = QMessageBox(self); mb.setStyleSheet(DARK)
+        mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Reset"); mb.setText("Reset to original order?")
         mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         if mb.exec_() == QMessageBox.Yes:
@@ -495,7 +476,7 @@ class SlotOrderDialog(QDialog):
             self.engine._pending_schedule = new
 
         sk = sum(1 for s in self.schedule if s.get("skipped") and s["type"]=="work")
-        mb = QMessageBox(self); mb.setStyleSheet(DARK)
+        mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Applied")
         mb.setText("✅ Changes applied" + (f"\n🚫 {sk} slots skipped today" if sk else ""))
         mb.exec_(); self.accept()

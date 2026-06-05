@@ -22,36 +22,9 @@ from PyQt5.QtWidgets import (
 )
 
 from event_logger import PAUSE_REASONS
+from theme import Theme
 
-STYLE = """
-    QDialog, QWidget { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-    QLabel           { background:transparent; }
-    QLabel#title     { color:#89b4fa; font-size:14px; font-weight:bold; }
-    QLabel#subtitle  { color:#6c7086; font-size:11px; }
-    QLabel#dur       { color:#fab387; font-size:12px; font-weight:bold; }
-    QPushButton#reason_btn {
-        background:#313244; color:#cdd6f4;
-        border:1px solid #45475a; border-radius:10px;
-        padding:14px 10px; font-size:13px; min-height:52px;
-    }
-    QPushButton#reason_btn:hover { background:#45475a; border-color:#89b4fa; color:#89b4fa; }
-    QPushButton#btn_skip {
-        background:transparent; color:#6c7086;
-        border:none; font-size:11px; padding:4px 10px;
-    }
-    QPushButton#btn_skip:hover { color:#a6adc8; }
-"""
 
-INPUT_STYLE = """
-    QDialog, QWidget { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-    QLabel           { background:transparent; color:#cdd6f4; }
-    QLineEdit        { background:#313244; color:#cdd6f4;
-                       border:1px solid #45475a; border-radius:6px; padding:6px; }
-    QPushButton      { background:#313244; color:#cdd6f4; border:none;
-                       border-radius:6px; padding:6px 16px; }
-    QPushButton:default { background:#89b4fa; color:#1e1e2e; font-weight:bold; }
-    QPushButton:hover   { background:#45475a; }
-"""
 
 
 def _fmt_dur(sec: int) -> str:
@@ -78,7 +51,7 @@ class PauseReasonDialog(QDialog):
         self.setMinimumWidth(380)
         self.setMaximumWidth(420)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Tool)
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(Theme.get("dialog"))
         self._build()
 
     
@@ -131,7 +104,7 @@ class PauseReasonDialog(QDialog):
 
     def _ask_other(self):
         dlg = QInputDialog(self)
-        dlg.setStyleSheet(INPUT_STYLE)
+        dlg.setStyleSheet(Theme.get("msg"))
         dlg.setWindowTitle("What happened?")
         dlg.setLabelText("Briefly describe the reason:")
         dlg.setInputMode(QInputDialog.TextInput)

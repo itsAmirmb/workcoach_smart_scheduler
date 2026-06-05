@@ -20,6 +20,7 @@ from PyQt5.QtCore import Qt, QDateTime, QTimer
 from PyQt5.QtGui import QFont, QColor
 from db_manager import DatabaseManager
 from smart_scheduler import SmartScheduler
+from theme import Theme
 
 from import_export import export_data
 from import_export import import_data
@@ -44,6 +45,7 @@ class ManagementPanel(QMainWindow):
     def __init__(self, db: DatabaseManager, scheduler: SmartScheduler = None, widget_ref=None):
         super().__init__()
         self.db         = db
+        Theme.apply(db)
         self.scheduler  = scheduler or SmartScheduler(db)
         self.widget_ref = widget_ref
         self._group_widgets: list = []
@@ -142,14 +144,15 @@ class ManagementPanel(QMainWindow):
     
     def _build_bulk_bar(self) -> QWidget:
         bar = QFrame(); bar.setObjectName("bulk_bar")
-        bar.setStyleSheet(
-            "QFrame#bulk_bar{background:#2a2a45;border-radius:10px;"
-            "border:1px solid #45475a;padding:4px;}"
-        )
+        bar.setStyleSheet( 
+            f"QFrame#bulk_bar{{background:{Theme.color('bg_card_alt')};border-radius:10px;"
+            f"border:1px solid {Theme.color('border_focus')};padding:4px;}}"
+              )
+        
         row = QHBoxLayout(bar); row.setContentsMargins(12,6,12,6); row.setSpacing(8)
 
         self.lbl_bulk_count = QLabel("0 selected")
-        self.lbl_bulk_count.setStyleSheet("color:#cdd6f4;font-size:13px;font-weight:bold;")
+        self.lbl_bulk_count.setStyleSheet(f"color:{Theme.color('text')};font-size:13px;font-weight:bold;")
         row.addWidget(self.lbl_bulk_count)
 
         row.addSpacing(12)
@@ -222,7 +225,7 @@ class ManagementPanel(QMainWindow):
     def _bulk_set_deadline(self):
         from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QSpinBox, QLabel, QDialogButtonBox
         dlg = QDialog(self); dlg.setWindowTitle("Set Deadline")
-        dlg.setStyleSheet(DARK_MSG)
+        dlg.setStyleSheet(Theme.get("msg"))
         vbox = QVBoxLayout(dlg)
         vbox.addWidget(QLabel(f"Set deadline for {len(self._selected_ids)} tasks:"))
         row = QHBoxLayout()
@@ -248,7 +251,7 @@ class ManagementPanel(QMainWindow):
     def _bulk_increase_deadline(self):
         from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QSpinBox, QLabel, QDialogButtonBox
         dlg = QDialog(self); dlg.setWindowTitle("Increase Deadline")
-        dlg.setStyleSheet(DARK_MSG)
+        dlg.setStyleSheet(Theme.get("msg"))
         vbox = QVBoxLayout(dlg)
         vbox.addWidget(QLabel(f"Add N days to deadline of {len(self._selected_ids)} tasks:"))
         vbox.addWidget(QLabel("Tasks without a deadline will be skipped.", ))
@@ -300,7 +303,7 @@ class ManagementPanel(QMainWindow):
 
     def _bulk_mark_done(self):
         from PyQt5.QtWidgets import QMessageBox
-        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Mark Done")
         mb.setText(f"Mark {len(self._selected_ids)} tasks as done?")
         mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
@@ -311,7 +314,7 @@ class ManagementPanel(QMainWindow):
 
     def _bulk_unmark(self):
         from PyQt5.QtWidgets import QMessageBox
-        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Unmark Tasks")
         mb.setText(f"Reset {len(self._selected_ids)} tasks to todo with 0% progress?")
         mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
@@ -323,7 +326,7 @@ class ManagementPanel(QMainWindow):
 
     def _bulk_delete(self):
         from PyQt5.QtWidgets import QMessageBox
-        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Delete Tasks")
         mb.setText(f"Delete {len(self._selected_ids)} tasks? This cannot be undone.")
         mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
@@ -360,7 +363,7 @@ class ManagementPanel(QMainWindow):
             return (0, excluded_count, pending_val, cat)   # 0 اول برای غیرخالی
 
         for idx, (cat, cat_tasks) in enumerate(sorted(groups.items(), key=gsort)):
-            color        = GROUP_ACCENT_COLORS[idx % len(GROUP_ACCENT_COLORS)]
+            color        = GROUP_ACCENT_COLORS()[idx % len(GROUP_ACCENT_COLORS())]
         ###################################
             def task_sort_key(t):
                 # اولویت اصلی: فعال (excluded=False) جلوتر از غیرفعال (excluded=True)
@@ -434,7 +437,7 @@ class ManagementPanel(QMainWindow):
     def _delete_task(self, task_id:str):
         task = self.db.get_task_by_id(task_id)
         if not task: return
-        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Delete Task"); mb.setStandardButtons(QMessageBox.Yes|QMessageBox.No)
         mb.setText(f"Delete task '{task['title']}'?")
         if mb.exec_() == QMessageBox.Yes:
@@ -446,7 +449,7 @@ class ManagementPanel(QMainWindow):
     def _revert_task(self, task_id:str):
         task = self.db.get_task_by_id(task_id)
         if not task: return
-        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg = QInputDialog(self); dlg.setStyleSheet(Theme.get("msg"))
         dlg.setWindowTitle("Revert Task")
         dlg.setLabelText(f"Task: '{task['title']}'\nSet current progress % (0–99):")
         dlg.setIntRange(0,99); dlg.setIntValue(task.get("progress_percent",80))
@@ -474,7 +477,7 @@ class ManagementPanel(QMainWindow):
         dlg.exec_(); self._load_tasks()
 
     def _rename_category(self, old_name:str):
-        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg = QInputDialog(self); dlg.setStyleSheet(Theme.get("msg"))
         dlg.setWindowTitle("Rename Category"); dlg.setLabelText(f"New name for '{old_name}':")
         dlg.setTextValue(old_name)
         if dlg.exec_():
@@ -485,14 +488,14 @@ class ManagementPanel(QMainWindow):
     def _delete_category(self, cat_name:str):
         tasks_in_cat = [t for t in self.db.get_all_tasks() if t.get("category")==cat_name]
         choices      = ["❌ Delete all tasks", "📦 Move to 'General'"]
-        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg = QInputDialog(self); dlg.setStyleSheet(Theme.get("msg"))
         dlg.setWindowTitle("Delete Category")
         dlg.setLabelText(f"Category '{cat_name}' — {len(tasks_in_cat)} tasks\nWhat should happen?")
         dlg.setComboBoxItems(choices); dlg.setComboBoxEditable(False)
         if not dlg.exec_(): return
         choice = dlg.textValue()
         if choice == choices[0]:
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
             mb.setWindowTitle("Confirm Delete"); mb.setStandardButtons(QMessageBox.Yes|QMessageBox.No)
             mb.setText(f"Delete all {len(tasks_in_cat)} tasks?")
             if mb.exec_() == QMessageBox.Yes:
@@ -533,14 +536,9 @@ class ManagementPanel(QMainWindow):
         # ── ایجاد اسپلیتر عمودی بین جدول و بخش پایین ──────────────────────────
         vertical_splitter = QSplitter(Qt.Vertical)
         vertical_splitter.setHandleWidth(6)
-        vertical_splitter.setStyleSheet("""
-            QSplitter::handle {
-                background: #313244;
-                border-radius: 3px;
-            }
-            QSplitter::handle:hover {
-                background: #45475a;
-            }
+        vertical_splitter.setStyleSheet(f"""
+            QSplitter::handle {{ background:{Theme.color('bg_surface0')}; border-radius:3px; }}
+            QSplitter::handle:hover {{ background:{Theme.color('bg_surface1')}; }}
         """)
 
         # 1. جدول ددلاین (قسمت بالای اسپلیتر عمودی)
@@ -566,9 +564,9 @@ class ManagementPanel(QMainWindow):
         # 2. اسپلیتر افقی (Day Plan + Ranking) به عنوان بخش پایینی
         horizontal_splitter = QSplitter(Qt.Horizontal)
         horizontal_splitter.setHandleWidth(6)
-        horizontal_splitter.setStyleSheet("""
-            QSplitter::handle { background:#313244; border-radius:3px; }
-            QSplitter::handle:hover { background:#45475a; }
+        horizontal_splitter.setStyleSheet(f"""
+            QSplitter::handle {{ background:{Theme.color('bg_surface0')}; border-radius:3px; }}
+            QSplitter::handle:hover {{ background:{Theme.color('bg_surface1')}; }}
         """)
 
         # چپ: Day Plan
@@ -578,7 +576,7 @@ class ManagementPanel(QMainWindow):
         left_vl.setContentsMargins(0, 0, 4, 0)
         left_vl.setSpacing(6)
         lbl_dp = QLabel("📅 Day Plan")
-        lbl_dp.setStyleSheet("color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
+        lbl_dp.setStyleSheet(f"color:{Theme.color('accent')}; font-size:13px; font-weight:bold; background:transparent;")
         left_vl.addWidget(lbl_dp)
         self._dayplan_scroll = QScrollArea()
         self._dayplan_scroll.setWidgetResizable(True)
@@ -594,7 +592,7 @@ class ManagementPanel(QMainWindow):
         right_vl.setContentsMargins(4, 0, 0, 0)
         right_vl.setSpacing(6)
         lbl_rk = QLabel("🏆 Ranking")
-        lbl_rk.setStyleSheet("color:#89b4fa; font-size:13px; font-weight:bold; background:transparent;")
+        lbl_rk.setStyleSheet(f"color:{Theme.color('accent')}; font-size:13px; font-weight:bold; background:transparent;")
         right_vl.addWidget(lbl_rk)
         self._ranking_scroll = QScrollArea()
         self._ranking_scroll.setWidgetResizable(True)
@@ -636,8 +634,7 @@ class ManagementPanel(QMainWindow):
                 is_today = dp.date == date.today()
                 lbl_date = QLabel(
                     f"📅 {dp.date.strftime('%A, %b %d')}" + (" — TODAY" if is_today else ""))
-                lbl_date.setStyleSheet(
-                    "font-size:13px;font-weight:bold;color:#89b4fa;background:transparent;")
+                lbl_date.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('accent')};background:transparent;")
                 cl2.addWidget(lbl_date)
 
                 pb = QProgressBar()
@@ -647,7 +644,7 @@ class ManagementPanel(QMainWindow):
 
                 h, m = divmod(dp.work_min, 60)
                 lbl_s = QLabel(f"⏱ {h}h {m}m work  ·  📌 {len(dp.task_ids)} task(s)")
-                lbl_s.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
+                lbl_s.setStyleSheet(f"font-size:11px;color:{Theme.color('text_sub')};background:transparent;")
                 cl2.addWidget(lbl_s)
 
                 names = []
@@ -657,8 +654,7 @@ class ManagementPanel(QMainWindow):
                         names.append(s["task_title"])
                 if names:
                     lbl_t = QLabel("  →  " + "  |  ".join(t[:24] for t in names))
-                    lbl_t.setStyleSheet(
-                        "font-size:11px;color:#7f849c;background:transparent;")
+                    lbl_t.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
                     cl2.addWidget(lbl_t)
 
                 cl.addWidget(card)
@@ -667,7 +663,7 @@ class ManagementPanel(QMainWindow):
         self._dayplan_scroll.setWidget(container)
 
     def _populate_ranking(self):
-        COLORS     = {1: "#a6e3a1", 2: "#89b4fa", 3: "#fab387", 4: "#f38ba8"}
+        COLORS = Theme.priority_colors() 
         PRI_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
 
         container = QWidget(); container.setStyleSheet("background:transparent;")
@@ -679,8 +675,9 @@ class ManagementPanel(QMainWindow):
             card      = QFrame(); card.setObjectName("day_card")
             pri_color = COLORS.get(st.task.get("priority", 2), "#89b4fa")
             card.setStyleSheet(
-                f"QFrame#day_card{{background:#252535;border-radius:10px;"
-                f"border-left:3px solid {pri_color};}}")
+                f"QFrame#rank_card{{background:{Theme.color('bg_surface0')};"
+                f"border-left:3px solid {pri_color};border-radius:10px;padding:12px;}}"
+            )
             row = QHBoxLayout(card)
             row.setContentsMargins(14, 8, 14, 8); row.setSpacing(12)
 
@@ -694,8 +691,7 @@ class ManagementPanel(QMainWindow):
             category = st.task.get("category", "General")
             title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + f"{st.task['title']} ({category})"
             lbl_title = QLabel(title_txt)
-            lbl_title.setStyleSheet(
-                "font-size:13px;font-weight:bold;color:#cdd6f4;background:transparent;")
+            lbl_title.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};background:transparent;")
             info.addWidget(lbl_title)
 
             h, m   = divmod(st.remaining_min, 60)
@@ -707,7 +703,7 @@ class ManagementPanel(QMainWindow):
                 dh, dm2 = divmod(st.deficit_min, 60)
                 meta += f"  ·  ❌ short {dh}h {dm2}m"
             lbl_meta = QLabel(meta)
-            lbl_meta.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;")
+            lbl_meta.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
             info.addWidget(lbl_meta)
             row.addLayout(info); row.addStretch()
 
@@ -717,8 +713,9 @@ class ManagementPanel(QMainWindow):
             pb.setValue(int(st.score * 10))
             pb.setTextVisible(False); pb.setFixedSize(60, 6)
             pb.setStyleSheet(
-                f"QProgressBar{{background:#313244;border-radius:3px;}}"
-                f"QProgressBar::chunk{{background:{pri_color};border-radius:3px;}}")
+                f"QProgressBar{{background:{Theme.color('bg_surface0')};border-radius:3px;}}"
+                f"QProgressBar::chunk{{background:{pri_color};border-radius:3px;}}"
+            )
             lbl_sc = QLabel(f"{st.score:.1f}")
             lbl_sc.setStyleSheet(f"font-size:10px;color:{pri_color};background:transparent;")
             lbl_sc.setAlignment(Qt.AlignCenter)
@@ -795,7 +792,7 @@ class ManagementPanel(QMainWindow):
             dl_item = QTableWidgetItem(deadline_str)
             dl_item.setTextAlignment(Qt.AlignCenter)     # وسط‌چین
             if days is not None and days < 0:
-                dl_item.setForeground(QColor("#f38ba8"))
+                dl_item.setForeground(QColor(Theme.color("red")))
             self.deadline_table.setItem(row, 2, dl_item)
 
             # ستون 2: روزهای باقی‌مانده
@@ -811,18 +808,18 @@ class ManagementPanel(QMainWindow):
             days_item.setTextAlignment(Qt.AlignCenter)     # وسط‌چین
 
             if days is not None and days <= 1:
-                days_item.setForeground(QColor("#f38ba8"))
+                days_item.setForeground(QColor(Theme.color("red")))
             elif days is not None and days <= 3:
-                days_item.setForeground(QColor("#fab387"))
+                days_item.setForeground(QColor(Theme.color("peach")))
             else:
-                days_item.setForeground(QColor("#a6e3a1"))
+                days_item.setForeground(QColor(Theme.color("green")))
             self.deadline_table.setItem(row, 3, days_item)
 
             # ستون 3: امکان‌پذیری (Feasible)
             status_text = "✅ Feasible" if feasible else "❌ Infeasible"
             status_item = QTableWidgetItem(status_text)
             status_item.setTextAlignment(Qt.AlignCenter)     # وسط‌چین
-            status_item.setForeground(QColor("#a6e3a1") if feasible else QColor("#f38ba8"))
+            status_item.setForeground(QColor(Theme.color("green" if feasible else "red")))
             self.deadline_table.setItem(row, 4, status_item)
 
             # ستون 4: کمبود زمان (نوار پیشرفت)
@@ -833,7 +830,7 @@ class ManagementPanel(QMainWindow):
             progress_bar.setTextVisible(True)
             progress_bar.setFormat(f"{shortage_min//60}h {shortage_min%60}m" if shortage_min > 0 else "OK")
             if not feasible:
-                progress_bar.setStyleSheet("QProgressBar::chunk { background:#f38ba8; }")
+                progress_bar.setStyleSheet(f"QProgressBar::chunk{{background:{Theme.color('red')};}}")
             self.deadline_table.setCellWidget(row, 5, progress_bar)
 
             # ستون 5: هشدار برنامه (نماد + تاریخ پایان برنامه)
@@ -866,11 +863,11 @@ class ManagementPanel(QMainWindow):
                 warning_text = "—"
             warning_item = QTableWidgetItem(warning_text)
             if "OVERDUE" in warning_text or "Miss deadline" in warning_text or "late" in warning_text:
-                warning_item.setForeground(QColor("#f38ba8"))
+                warning_item.setForeground(QColor(Theme.color("red")))
             elif "Not scheduled" in warning_text:
-                warning_item.setForeground(QColor("#fab387"))
+                warning_item.setForeground(QColor(Theme.color("peach")))
             else:
-                warning_item.setForeground(QColor("#a6e3a1"))
+                warning_item.setForeground(QColor(Theme.color("green")))
             self.deadline_table.setItem(row, 6, warning_item)
 
         # self.deadline_table.resizeColumnsToContents()
@@ -910,6 +907,19 @@ class ManagementPanel(QMainWindow):
         io_layout.addWidget(btn_import)
         io_layout.addStretch()
         layout.addWidget(grp_io)
+
+
+        # ── Appearance ───────────────────────────────────────────────────────────
+        grp_appearance = QGroupBox("🎨 Appearance")
+        app_layout = QHBoxLayout(grp_appearance)
+        self.btn_theme_toggle = QPushButton(
+            "☀️ Switch to Light" if Theme.is_dark() else "🌙 Switch to Dark"
+        )
+        self.btn_theme_toggle.setObjectName("btn_secondary")
+        self.btn_theme_toggle.clicked.connect(self._toggle_theme)
+        app_layout.addWidget(self.btn_theme_toggle)
+        app_layout.addStretch()
+        layout.addWidget(grp_appearance)
 
         # ── Timing ───────────────────────────────────────────────────────────
         grp_t = QGroupBox("⏱️ Timing"); form = QFormLayout(grp_t)
@@ -988,7 +998,7 @@ class ManagementPanel(QMainWindow):
 
             lbl = QLabel(event_label)
             lbl.setFixedWidth(200)
-            lbl.setStyleSheet("color:#a6adc8;font-size:12px;background:transparent;")
+            lbl.setStyleSheet(f"color:{Theme.color('text_sub')};font-size:12px;background:transparent;")
             row.addWidget(lbl)
 
             cmb = QComboBox()
@@ -1104,8 +1114,8 @@ class ManagementPanel(QMainWindow):
         self.edit_reward_folder.setPlaceholderText("No folder selected — feature disabled")
         self.edit_reward_folder.setReadOnly(True)
         self.edit_reward_folder.setText(cfg.get("reward_folder", ""))
-        self.edit_reward_folder.setStyleSheet("color:#cdd6f4;background:#313244;border-radius:6px;padding:4px 8px;")
-
+        self.edit_reward_folder.setStyleSheet(f"color:{Theme.color('text')};background:{Theme.color('bg_surface0')};border-radius:6px;padding:4px 8px;")
+        
         btn_browse_reward = QPushButton("📂 Browse")
         btn_browse_reward.setObjectName("btn_secondary")
         btn_browse_reward.setFixedWidth(90)
@@ -1155,6 +1165,24 @@ class ManagementPanel(QMainWindow):
         w.setLayout(outer)
         return w
     
+
+    def _toggle_theme(self):
+        new_mode = "light" if Theme.is_dark() else "dark"
+        Theme.set_mode(new_mode, self.db)
+        self.btn_theme_toggle.setText(
+            "☀️ Switch to Light" if Theme.is_dark() else "🌙 Switch to Dark"
+        )
+        self._apply_style()
+        self._load_tasks()     # ← رنگ کتگوری‌ها rebuild میشه
+        self._load_stats()     # ← جدول deadline هم refresh میشه
+        if self.widget_ref:
+            self.widget_ref._apply_style()
+            self.widget_ref.update()
+            mini = getattr(self.widget_ref, '_mini', None)
+            if mini:
+                mini._apply_scale()
+                mini.update()
+
     #...................................................
     def _export_data(self):
         export_data(self.db, self)
@@ -1213,87 +1241,38 @@ class ManagementPanel(QMainWindow):
                 pass
 
         mb = QMessageBox(self)
-        mb.setStyleSheet(DARK_MSG)
+        mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Saved")
         mb.setText("Settings saved ✅")
         mb.exec_()
 
     def _apply_style(self):
-        self.setStyleSheet("""
-            QMainWindow,QWidget{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';font-size:13px;}
-            QTabWidget::pane{border:1px solid #313244;border-radius:6px;}
-            QTabBar::tab{background:#313244;color:#a6adc8;padding:8px 20px;border-radius:4px;margin-right:2px;}
-            QTabBar::tab:selected{background:#45475a;color:#cdd6f4;}
-            QLabel#overview_bar{background:#181825;border-radius:8px;padding:8px 14px;color:#a6adc8;font-size:12px;}
-            QFrame#task_row{background:#1e1e2e;border-radius:8px;border:1px solid #2a2a3e;}
-            QFrame#task_row:hover{background:#252535;border-color:#313244;}
-            QPushButton#task_action_btn{background:transparent;color:#7f849c;border:none;border-radius:6px;font-size:14px;}
-            QPushButton#task_action_btn:hover{background:#313244;color:#cdd6f4;}
-            QLabel#task_meta{color:#7f849c;font-size:11px;background:transparent;}
-            QProgressBar#task_prog_bar{background:#313244;border-radius:3px;}
-            QProgressBar#task_prog_bar::chunk{background:#89b4fa;border-radius:3px;}
-            QPushButton#group_btn{background:transparent;color:#7f849c;border:none;border-radius:6px;font-size:13px;}
-            QPushButton#group_btn:hover{background:#313244;color:#cdd6f4;}
-            QPushButton#group_btn_danger{background:transparent;color:#7f849c;border:none;border-radius:6px;font-size:13px;}
-            QPushButton#group_btn_danger:hover{background:#f38ba822;color:#f38ba8;}
-            QPushButton#btn_inline_add{background:#1a2a1a;color:#a6e3a1;border:1px dashed #2a4a2a;
-                border-radius:8px;padding:7px;font-size:12px;text-align:left;margin-top:4px;}
-            QPushButton#btn_inline_add:hover{background:#213021;border-color:#a6e3a1;}
-            QPushButton#btn_primary{background:#89b4fa;color:#1e1e2e;border:none;border-radius:8px;padding:7px 16px;font-weight:bold;}
-            QPushButton#btn_primary:hover{background:#b4d0fa;}
-            QPushButton#btn_secondary{background:#313244;color:#cdd6f4;border:none;border-radius:8px;padding:7px 14px;}
-            QPushButton#btn_secondary:hover{background:#45475a;}
-            QGroupBox{border:1px solid #313244;border-radius:8px;margin-top:12px;padding:12px;color:#89b4fa;font-weight:bold;}
-            QGroupBox::title{subcontrol-origin:margin;left:10px;}
-            QSpinBox,QDoubleSpinBox,QLineEdit,QComboBox,QTextEdit,QDateTimeEdit{
-                background:#313244;color:#cdd6f4;border:1px solid #45475a;border-radius:6px;padding:5px;}
-            QLabel#lbl_stats{background:#181825;border-radius:8px;padding:12px;color:#cdd6f4;font-size:13px;}
-            QCheckBox#task_select_chk{spacing:0px;}
-            QCheckBox#task_select_chk::indicator{width:16px;height:16px;border-radius:4px;
-                border:1px solid #45475a;background:#1e1e2e;}
-            QCheckBox#task_select_chk::indicator:checked{background:#89b4fa;border-color:#89b4fa;}
-            QCheckBox{color:#cdd6f4;}
-            QScrollArea{background:transparent;border:none;}
-            QScrollBar:vertical{background:#181825;width:8px;border-radius:4px;}
-            QScrollBar::handle:vertical{background:#45475a;border-radius:4px;min-height:30px;}
-            QScrollBar::handle:vertical:hover{background:#585b70;}
-            QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
-        """)
-        self.deadline_table.setStyleSheet("""
-            QTableWidget {
-                background-color: #1e1e2e;
-                alternate-background-color: #252535;
-                color: #cdd6f4;
-                gridline-color: #313244;
-                selection-background-color: #45475a;
-            }
-            QTableWidget::item {
-                color: #cdd6f4;
-                padding: 5px;
-            }
-            QTableWidget::item:selected {
-                background-color: #45475a;
-            }
-            QHeaderView::section {
-                background-color: #313244;
-                color: #89b4fa;
-                padding: 6px;
-                border: none;
-            }
-            /* اصلاح گوشه سمت چپ بالای جدول */
-            QTableCornerButton::section {
-                background-color: #313244;
-                border: none;
-            }
-            QProgressBar {
-                background-color: #313244;
-                border-radius: 3px;
-                text-align: center;
-                color: #cdd6f4;
-            }
-            QProgressBar::chunk {
-                background-color: #89b4fa;
-                border-radius: 3px;
-            }
+        self.setStyleSheet(Theme.get("panel"))
+        p = Theme.color
+        self.deadline_table.setStyleSheet(f"""
+            QTableWidget {{
+                background-color: {p('bg_base')};
+                alternate-background-color: {p('bg_card_alt')};
+                color: {p('text')};
+                gridline-color: {p('border')};
+                selection-background-color: {p('bg_surface1')};
+            }}
+            QTableWidget::item {{ color: {p('text')}; padding: 5px; }}
+            QTableWidget::item:selected {{ background-color: {p('bg_surface1')}; }}
+            QHeaderView::section {{
+                background-color: {p('bg_surface0')};
+                color: {p('accent')};
+                padding: 6px; border: none;
+            }}
+            QTableCornerButton::section {{
+                background-color: {p('bg_surface0')}; border: none;
+            }}
+            QProgressBar {{
+                background-color: {p('bg_surface0')};
+                border-radius: 3px; text-align: center; color: {p('text')};
+            }}
+            QProgressBar::chunk {{
+                background-color: {p('accent')}; border-radius: 3px;
+            }}
         """)
 

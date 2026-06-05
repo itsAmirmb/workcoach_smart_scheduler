@@ -18,49 +18,7 @@ from PyQt5.QtGui import QFont
 
 from db_manager import DatabaseManager
 from smart_scheduler import SmartScheduler, UserProfile, ScheduleResult
-
-
-DARK = """
-    QDialog,QWidget,QScrollArea { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-    QScrollArea                  { border:none; }
-    QLabel                       { background:transparent; color:#cdd6f4; }
-    QLabel#h1    { font-size:17px; font-weight:bold; color:#89b4fa; }
-    QLabel#h2    { font-size:13px; font-weight:bold; color:#cdd6f4; }
-    QLabel#sub   { font-size:12px; color:#a6adc8; }
-    QLabel#warn  { font-size:12px; color:#f38ba8; background:#2e1e1e;
-                   border-radius:6px; padding:8px; }
-    QLabel#rec   { font-size:12px; color:#a6e3a1; background:#1a2a1a;
-                   border-radius:6px; padding:8px; }
-    QLabel#info  { font-size:12px; color:#89b4fa; background:#1a1e2e;
-                   border-radius:6px; padding:8px; }
-    QGroupBox { border:1px solid #313244; border-radius:8px;
-                margin-top:10px; padding:10px; color:#89b4fa; font-weight:bold; }
-    QGroupBox::title { subcontrol-origin:margin; left:10px; }
-    QSpinBox,QDoubleSpinBox,QComboBox {
-        background:#313244; color:#cdd6f4;
-        border:1px solid #45475a; border-radius:6px; padding:5px; }
-    QSlider::groove:horizontal { height:6px; background:#45475a; border-radius:3px; }
-    QSlider::handle:horizontal {
-        background:#89b4fa; width:18px; height:18px; margin:-6px 0; border-radius:9px; }
-    QSlider::sub-page:horizontal { background:#89b4fa; border-radius:3px; }
-    QCheckBox { color:#cdd6f4; }
-    QPushButton#btn_primary {
-        background:#89b4fa; color:#1e1e2e; border:none;
-        border-radius:8px; padding:10px 28px; font-size:13px; font-weight:bold; }
-    QPushButton#btn_primary:hover { background:#b4d0fa; }
-    QPushButton#btn_secondary {
-        background:#313244; color:#cdd6f4; border:none;
-        border-radius:8px; padding:10px 20px; font-size:13px; }
-    QPushButton#btn_secondary:hover { background:#45475a; }
-    QFrame#day_card {
-        background:#252535; border-radius:10px; border-left:3px solid #89b4fa; }
-    QProgressBar { background:#313244; border-radius:3px; }
-    QProgressBar::chunk { background:#89b4fa; border-radius:3px; }
-    QTabWidget::pane { border:1px solid #313244; border-radius:6px; }
-    QTabBar::tab { background:#313244; color:#a6adc8;
-                   padding:7px 18px; border-radius:4px; margin-right:2px; }
-    QTabBar::tab:selected { background:#45475a; color:#cdd6f4; }
-"""
+from theme import Theme
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Planner Setup Dialog
@@ -81,7 +39,7 @@ class PlannerSetupDialog(QDialog):
         self.setWindowTitle("⚙️ Work Preferences Setup")
         self.setMinimumSize(540, 640)
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
-        self.setStyleSheet(DARK)
+        self.setStyleSheet(Theme.get("setup"))
         self._build()
         self._populate()
 
@@ -327,7 +285,7 @@ class RecommendationDialog(QDialog):
         self.setWindowTitle("📊 Schedule Analysis")
         self.setMinimumSize(620, 660)
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
-        self.setStyleSheet(DARK)
+        self.setStyleSheet(Theme.get("setup"))
         self._build()
 
     def _build(self):
@@ -404,7 +362,7 @@ class RecommendationDialog(QDialog):
             is_today = dp.date == date.today()
             day_str  = f"📅 {dp.date.strftime('%A, %b %d')}" + (" — TODAY" if is_today else "")
             lbl_date = QLabel(day_str)
-            lbl_date.setStyleSheet("font-size:13px;font-weight:bold;color:#89b4fa;background:transparent;")
+            lbl_date.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('accent')};background:transparent;")
             cl2.addWidget(lbl_date)
 
             # Progress bar
@@ -417,7 +375,7 @@ class RecommendationDialog(QDialog):
             h, m = divmod(dp.work_min, 60)
             n_tasks = len(dp.task_ids)
             lbl_stats = QLabel(f"⏱ {h}h {m}m work  ·  📌 {n_tasks} task(s)")
-            lbl_stats.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
+            lbl_stats.setStyleSheet(f"font-size:11px;color:{Theme.color('text_sub')};background:transparent;")
             cl2.addWidget(lbl_stats)
 
             # Task names
@@ -427,7 +385,7 @@ class RecommendationDialog(QDialog):
                     task_names.append(s["task_title"])
             if task_names:
                 lbl_tasks = QLabel("  →  " + "  |  ".join(t[:24] for t in task_names))
-                lbl_tasks.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;")
+                lbl_tasks.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
                 cl2.addWidget(lbl_tasks)
 
             cl.addWidget(card)
@@ -454,7 +412,7 @@ class RecommendationDialog(QDialog):
         container = QWidget(); container.setStyleSheet("background:transparent;")
         cl = QVBoxLayout(container); cl.setSpacing(6)
 
-        COLORS = {1:"#a6e3a1", 2:"#89b4fa", 3:"#fab387", 4:"#f38ba8"}
+        COLORS = Theme.priority_colors()
         PRI_LABELS = {1:"Low", 2:"Medium", 3:"High", 4:"Urgent"}
 
         max_score = max((s.score for s in self.result.scored_tasks), default=1)
@@ -463,7 +421,7 @@ class RecommendationDialog(QDialog):
             card = QFrame(); card.setObjectName("day_card")
             pri_color = COLORS.get(st.task.get("priority", 2), "#89b4fa")
             card.setStyleSheet(
-                f"QFrame#day_card{{background:#252535;border-radius:10px;"
+                f"QFrame#day_card{{background:{Theme.color('bg_card_alt')};border-radius:10px;"
                 f"border-left:3px solid {pri_color};}}"
             )
             row = QHBoxLayout(card); row.setContentsMargins(14, 8, 14, 8); row.setSpacing(12)
@@ -481,7 +439,7 @@ class RecommendationDialog(QDialog):
             if st.is_overdue:
                 title_txt = "⚠️ OVERDUE — " + title_txt
             lbl_title = QLabel(title_txt)
-            lbl_title.setStyleSheet("font-size:13px;font-weight:bold;color:#cdd6f4;background:transparent;")
+            lbl_title.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};background:transparent;")
             info.addWidget(lbl_title)
 
             # Meta row
@@ -494,7 +452,7 @@ class RecommendationDialog(QDialog):
                 dh, dm2 = divmod(st.deficit_min, 60)
                 meta += f"  ·  ❌ short {dh}h {dm2}m"
             lbl_meta = QLabel(meta)
-            lbl_meta.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;")
+            lbl_meta.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
             info.addWidget(lbl_meta)
             row.addLayout(info)
             row.addStretch()

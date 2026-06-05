@@ -9,6 +9,7 @@ from smart_scheduler      import SmartScheduler
 from timer_engine         import TimerEngine
 from widget               import DesktopWidget
 from panel                import ManagementPanel
+from theme import Theme
 
 
 def _make_icon(color: str = "#89b4fa") -> QIcon:
@@ -76,6 +77,7 @@ class WorkCoachApp:
     def _boot_workspace(self):
         """Create all core objects for the current workspace."""
         self.db        = self.wm.current_db()
+        Theme.apply(self.db)
         self.scheduler = SmartScheduler(self.db)
         self.engine = TimerEngine(self.db, self.scheduler, logger=self.db.event_logger)
 
@@ -87,6 +89,7 @@ class WorkCoachApp:
                 ws_callback     = self._open_switcher,
                 wm              = self.wm,
             )
+            self.widget._app_ref = self        
             self.widget.show()
         else:
             # Hot-swap: update widget's references and refresh UI
@@ -150,16 +153,18 @@ class WorkCoachApp:
                 a.triggered.connect(act[1])
                 menu.addAction(a)
 
-        menu.setStyleSheet("""
-            QMenu {
-                background:#1e1e2e; color:#cdd6f4;
-                border:1px solid #313244; font-family:'Segoe UI'; font-size:13px;
+        
+        menu.setStyleSheet(f"""
+            QMenu {{
+                background:{Theme.color('bg_base')}; color:{Theme.color('text')};
+                border:1px solid {Theme.color('border')}; font-family:'Segoe UI'; font-size:13px;
                 padding:4px;
-            }
-            QMenu::item { padding:8px 24px; border-radius:4px; }
-            QMenu::item:selected { background:#313244; color:#cdd6f4; }
-            QMenu::separator { background:#313244; height:1px; margin:4px 8px; }
+            }}
+            QMenu::item {{ padding:8px 24px; border-radius:4px; }}
+            QMenu::item:selected {{ background:{Theme.color('bg_surface0')}; color:{Theme.color('text')}; }}
+            QMenu::separator {{ background:{Theme.color('border')}; height:1px; margin:4px 8px; }}
         """)
+
         self.tray.setContextMenu(menu)
         # Left-click OR double-click → show widget
         def _tray_activated(reason):
@@ -169,6 +174,21 @@ class WorkCoachApp:
                 self.widget.activateWindow()
         self.tray.activated.connect(_tray_activated)
         self.tray.show()
+
+
+    def _refresh_tray_menu(self):
+        menu = self.tray.contextMenu()
+        if menu:
+            menu.setStyleSheet(f"""
+                QMenu {{
+                    background:{Theme.color('bg_base')}; color:{Theme.color('text')};
+                    border:1px solid {Theme.color('border')}; font-family:'Segoe UI'; font-size:13px;
+                    padding:4px;
+                }}
+                QMenu::item {{ padding:8px 24px; border-radius:4px; }}
+                QMenu::item:selected {{ background:{Theme.color('bg_surface0')}; color:{Theme.color('text')}; }}
+                QMenu::separator {{ background:{Theme.color('border')}; height:1px; margin:4px 8px; }}
+            """)
 
     # ── Workspace Switcher ────────────────────────────────────────────────────
 

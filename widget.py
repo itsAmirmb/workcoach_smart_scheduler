@@ -15,6 +15,7 @@ from db_manager import DatabaseManager
 from timer_engine import TimerEngine
 from mini_widget import MiniWidget
 from reward_player import RewardPlayer
+from theme import Theme
 
 # def _play_system_sound(name: str):
 #     """Module-level — safe to call from any thread."""
@@ -39,17 +40,12 @@ class _Bridge(QObject):
     break_ended    = pyqtSignal(str)
 
 
-PRIORITY_COLORS = {1:"#a6e3a1", 2:"#89b4fa", 3:"#fab387", 4:"#f38ba8"}
 PRIORITY_LABELS = {1:"Low", 2:"Medium", 3:"High", 4:"Urgent"}
 
-DARK_MSG = """
-    QMessageBox { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-    QLabel      { background:transparent; color:#cdd6f4; }
-    QPushButton { background:#313244; color:#cdd6f4; border:none;
-                  border-radius:6px; padding:6px 16px; }
-    QPushButton:hover { background:#45475a; }
-    QPushButton:default { background:#89b4fa; color:#1e1e2e; font-weight:bold; }
-"""
+def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
+
+def DARK_MSG() -> str: return Theme.get("msg")
+
 
 
 class DesktopWidget(QWidget):
@@ -263,7 +259,7 @@ class DesktopWidget(QWidget):
         if slot["type"] == "work":
             self.lbl_slot_type.setText(f"🔥 Work  ·  {slot.get('slot_of_task','')}")
             self.lbl_task.setText(slot["task_title"] or "")
-            pri = slot.get("task_priority", 2); color = PRIORITY_COLORS.get(pri,"#89b4fa")
+            pri = slot.get("task_priority", 2); color = PRIORITY_COLORS().get(pri, Theme.color("accent"))
             self.lbl_priority.setText(f"● Priority: {PRIORITY_LABELS.get(pri,'')}")
             self.lbl_priority.setStyleSheet(f"color:{color}; font-size:11px;")
         elif slot["type"] == "short_break":
@@ -298,9 +294,9 @@ class DesktopWidget(QWidget):
             try:
                 from datetime import datetime, date
                 if datetime.fromisoformat(deadline_str).date() == date.today():
-                    self.lbl_timer.setStyleSheet("font-size:42px;font-weight:bold;color:#f38ba8;")
+                    self.lbl_timer.setStyleSheet(f"font-size:42px;font-weight:bold;color:{Theme.color('red')};")
                 else:
-                    self.lbl_timer.setStyleSheet("font-size:42px;font-weight:bold;color:#cdd6f4;")
+                    self.lbl_timer.setStyleSheet(f"font-size:42px;font-weight:bold;color:{Theme.color('text')};")
             except Exception:
                 pass
 
@@ -383,7 +379,7 @@ class DesktopWidget(QWidget):
                    else self.engine.scheduler.build_schedule()
         if not schedule:
             from PyQt5.QtWidgets import QMessageBox
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
             mb.setWindowTitle("Empty"); mb.setText("No tasks to display."); mb.exec_(); return
         SlotOrderDialog(schedule, self.engine, parent=self).exec_()
 
@@ -442,7 +438,7 @@ class DesktopWidget(QWidget):
             
     def _on_stop(self):
         self._snd.stop_all()
-        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
         mb.setWindowTitle("Stop Session")
         mb.setText("Stop the current session?\nYour progress so far will be saved.")
         mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
@@ -484,7 +480,7 @@ class DesktopWidget(QWidget):
 
     def _confirm_exit(self):
         mb = QMessageBox(self)
-        mb.setStyleSheet(DARK_MSG)
+        mb.setStyleSheet(DARK_MSG())
         mb.setWindowTitle("Exit WorkCoach")
         mb.setText("Exit WorkCoach?")
         mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
@@ -527,7 +523,7 @@ class DesktopWidget(QWidget):
         cfg = self.db.get_config()
         # transparent=True → semi-transparent (alpha 200), False → fully opaque (alpha 255)
         alpha = 200 if cfg.get("widget_transparent_bg", True) else 255
-        p.fillPath(path, QColor(30, 30, 46, alpha))
+        p.fillPath(path, Theme.qcolor("bg_base", alpha))
 
     def _load_position(self):
         pos = self.db.get_config().get("widget_position", [50, 50])
@@ -545,7 +541,7 @@ class DesktopWidget(QWidget):
         }.get(slot["type"], "slot")
 
         msg = QMessageBox(self)
-        msg.setStyleSheet(DARK_MSG)          # same dark style as other dialogs
+        msg.setStyleSheet(DARK_MSG())          # same dark style as other dialogs
         msg.setWindowTitle("Skip Slot")
         msg.setText(f"Are you sure you want to skip this {slot_type_name}?\n"
                     f"You can't undo it and the timer will move to the next slot.")
@@ -578,44 +574,43 @@ class DesktopWidget(QWidget):
         br       = max(6,  int(8  * s))   # border radius
         h_sz     = max(20, int(28 * s))   # header button size
 
-        self.setStyleSheet(f"""
-            QWidget {{ color:#cdd6f4; font-family:'Segoe UI'; font-size:{f_normal}px; }}
-            QLabel#lbl_app      {{ font-size:{f_app}px; color:#89b4fa; font-weight:bold; }}
-            QLabel#lbl_slot_type{{ font-size:{f_small}px; color:#a6adc8; }}
-            QLabel#lbl_task     {{ font-size:{f_large}px; font-weight:bold; color:#cdd6f4; }}
-            QLabel#lbl_timer    {{ font-size:{f_timer}px; font-weight:bold; color:#cdd6f4; }}
-            QLabel#lbl_small    {{ font-size:{f_small - 1}px; color:#7f849c; }}
-            QPushButton#btn_start{{background:#a6e3a1;color:#1e1e2e;border:none;
+        self.setStyleSheet(Theme.get("widget") + f"""
+            QWidget {{ font-size:{f_normal}px; }}
+            QLabel#lbl_app      {{ font-size:{f_app}px; color:{Theme.color('accent')}; font-weight:bold; }}
+            QLabel#lbl_slot_type{{ font-size:{f_small}px; color:{Theme.color('text_sub')}; }}
+            QLabel#lbl_task     {{ font-size:{f_large}px; font-weight:bold; color:{Theme.color('text')}; }}
+            QLabel#lbl_timer    {{ font-size:{f_timer}px; font-weight:bold; color:{Theme.color('text')}; }}
+            QLabel#lbl_small    {{ font-size:{f_small - 1}px; color:{Theme.color('text_muted')}; }}
+            QPushButton#btn_start{{background:{Theme.color('green')};color:{Theme.color('accent_text')};border:none;
                 border-radius:{br}px;padding:{btn_pad}px;font-size:{f_normal}px;font-weight:bold;}}
-            QPushButton#btn_start:hover{{background:#c9f0c5;}}
-            QPushButton#btn_confirm{{background:#a6e3a1;color:#1e1e2e;border:none;
+            QPushButton#btn_start:hover{{background:{Theme.color('green')};opacity:0.85;}}
+            QPushButton#btn_confirm{{background:{Theme.color('green')};color:{Theme.color('accent_text')};border:none;
                 border-radius:{br}px;padding:{btn_pad}px;font-size:{f_small}px;font-weight:bold;}}
-            QPushButton#btn_confirm:hover{{background:#c9f0c5;}}
             QPushButton#btn_reward{{
                 background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                    stop:0 #f9e2af, stop:1 #fab387);
-                color:#1e1e2e; border:none; border-radius:8px;
+                    stop:0 {Theme.color('yellow')}, stop:1 {Theme.color('peach')});
+                color:{Theme.color('accent_text')}; border:none; border-radius:8px;
                 font-size:{f_large}px; font-weight:bold;
             }}
             QPushButton#btn_reward:hover{{
                 background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                    stop:0 #fab387, stop:1 #f38ba8);
+                    stop:0 {Theme.color('peach')}, stop:1 {Theme.color('red')});
             }}
-            QPushButton#btn_ctrl{{background:#313244;color:#cdd6f4;border:none;
+            QPushButton#btn_ctrl{{background:{Theme.color('bg_surface0')};color:{Theme.color('text')};border:none;
                 border-radius:{br}px;padding:{btn_pad}px;font-size:{f_large}px;}}
-            QPushButton#btn_ctrl:hover{{background:#45475a;}}
-            QPushButton#btn_icon{{background:transparent;color:#a6adc8;border:none;font-size:{f_large}px;}}
-            QPushButton#btn_icon:hover{{color:#cdd6f4;}}
-            QPushButton#btn_exit{{background:transparent;color:#7f849c;border:none;font-size:{f_normal}px;}}
-            QPushButton#btn_exit:hover{{color:#f38ba8;}}
-            QPushButton#btn_stop{{background:#f38ba822;color:#f38ba8;
-                border:1px solid #f38ba844;border-radius:{br}px;
+            QPushButton#btn_ctrl:hover{{background:{Theme.color('bg_surface1')};}}
+            QPushButton#btn_icon{{background:transparent;color:{Theme.color('text_sub')};border:none;font-size:{f_large}px;}}
+            QPushButton#btn_icon:hover{{color:{Theme.color('text')};}}
+            QPushButton#btn_exit{{background:transparent;color:{Theme.color('text_muted')};border:none;font-size:{f_normal}px;}}
+            QPushButton#btn_exit:hover{{color:{Theme.color('red')};}}
+            QPushButton#btn_stop{{background:{Theme.color('red')}22;color:{Theme.color('red')};
+                border:1px solid {Theme.color('red')}44;border-radius:{br}px;
                 padding:{btn_pad}px;font-size:{f_large}px;}}
-            QPushButton#btn_stop:hover{{background:#f38ba844;}}
-            QProgressBar#slot_progress{{background:#313244;border-radius:{pb_h//2}px;}}
-            QProgressBar#slot_progress::chunk{{background:#89b4fa;border-radius:{pb_h//2}px;}}
-            QProgressBar#session_progress{{background:#313244;border-radius:{pb_h2//2}px;}}
-            QProgressBar#session_progress::chunk{{background:#a6e3a1;border-radius:{pb_h2//2}px;}}
+            QPushButton#btn_stop:hover{{background:{Theme.color('red')}44;}}
+            QProgressBar#slot_progress{{background:{Theme.color('bg_surface0')};border-radius:{pb_h//2}px;}}
+            QProgressBar#slot_progress::chunk{{background:{Theme.color('accent')};border-radius:{pb_h//2}px;}}
+            QProgressBar#session_progress{{background:{Theme.color('bg_surface0')};border-radius:{pb_h2//2}px;}}
+            QProgressBar#session_progress::chunk{{background:{Theme.color('green')};border-radius:{pb_h2//2}px;}}
         """)
         # Also fix header button sizes
         for btn_name in ("btn_order","btn_panel","btn_exit"):

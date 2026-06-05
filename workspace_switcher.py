@@ -17,31 +17,9 @@ from PyQt5.QtCore import Qt, pyqtSignal, QRectF
 from PyQt5.QtGui import QFont, QColor, QPainter, QPainterPath
 
 from workspace_manager import WorkspaceManager
+from theme import Theme
 
-DARK = """
-    QDialog, QWidget { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-    QScrollArea       { background:transparent; border:none; }
-    QLabel            { background:transparent; color:#cdd6f4; }
-    QPushButton#btn_primary {
-        background:#89b4fa; color:#1e1e2e; border:none;
-        border-radius:8px; padding:9px 22px; font-weight:bold;
-    }
-    QPushButton#btn_primary:hover { background:#b4d0fa; }
-    QPushButton#btn_secondary {
-        background:#313244; color:#cdd6f4; border:none;
-        border-radius:8px; padding:9px 18px;
-    }
-    QPushButton#btn_secondary:hover { background:#45475a; }
-    QPushButton#btn_danger {
-        background:#f38ba822; color:#f38ba8;
-        border:1px solid #f38ba844; border-radius:8px; padding:9px 16px;
-    }
-    QPushButton#btn_danger:hover { background:#f38ba844; }
-    QLineEdit, QComboBox {
-        background:#313244; color:#cdd6f4;
-        border:1px solid #45475a; border-radius:6px; padding:6px;
-    }
-"""
+
 
 WORKSPACE_COLORS = [
     "#89b4fa", "#a6e3a1", "#fab387", "#f38ba8",
@@ -102,7 +80,7 @@ class WorkspaceCard(QFrame):
         desc = self.ws_info.get("description", "")
         if desc:
             lbl_desc = QLabel(desc[:40])
-            lbl_desc.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;")
+            lbl_desc.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
             lbl_desc.setWordWrap(True)
             layout.addWidget(lbl_desc)
 
@@ -119,7 +97,7 @@ class WorkspaceCard(QFrame):
             stats_text += f"\n🕐 Last: {s['last_session']}"
 
         lbl_stats = QLabel(stats_text)
-        lbl_stats.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
+        lbl_stats.setStyleSheet(f"font-size:11px;color:{Theme.color('text_sub')};background:transparent;")
         lbl_stats.setWordWrap(True)
         layout.addWidget(lbl_stats)
 
@@ -151,18 +129,17 @@ class WorkspaceCard(QFrame):
         layout.addLayout(btn_row)
 
     def _style(self):
-        color = self.ws_info.get("color", "#89b4fa")
+        color = self.ws_info.get("color",Theme.color('accent'))
+
         if self.is_active:
-            bg    = "#252540"
+            bg     = Theme.color("bg_card_alt")
             border = f"border:2px solid {color};"
         else:
-            bg    = "#1e1e2e"
-            border = f"border:1px solid #313244;"
+            bg     = Theme.color("bg_base")
+            border = f"border:1px solid {Theme.color('border')};"
         self.setStyleSheet(
-            f"QFrame#ws_card{{{border}background:{bg};"
-            f"border-radius:12px;}}"
-            f"QFrame#ws_card:hover{{background:#252535;"
-            f"border-color:{color};}}"
+            f"QFrame#ws_card{{{border}background:{bg};border-radius:12px;}}"
+            f"QFrame#ws_card:hover{{background:{Theme.color('bg_row_hover')};border-color:{color};}}"
         )
 
     def mousePressEvent(self, event):
@@ -184,7 +161,7 @@ class WorkspaceSwitcher(QDialog):
         self.setWindowTitle("🖥️ Workspaces")
         self.setMinimumSize(700, 440)
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
-        self.setStyleSheet(DARK)
+        self.setStyleSheet(Theme.get("switcher"))
         self._build()
         self._load()
 
@@ -196,9 +173,9 @@ class WorkspaceSwitcher(QDialog):
         # Header
         header = QHBoxLayout()
         title  = QLabel("🖥️ Workspaces")
-        title.setStyleSheet("font-size:18px;font-weight:bold;color:#89b4fa;")
+        title.setStyleSheet(f"font-size:18px;font-weight:bold;color:{Theme.color('accent')};")
         sub    = QLabel("Switch between completely isolated task environments")
-        sub.setStyleSheet("font-size:12px;color:#7f849c;")
+        sub.setStyleSheet(f"font-size:12px;color:{Theme.color('text_muted')};")
         header.addWidget(title); header.addSpacing(12); header.addWidget(sub)
         header.addStretch()
         main.addLayout(header)
@@ -269,7 +246,7 @@ class WorkspaceSwitcher(QDialog):
     def _duplicate_current(self):
         cur = self.wm.current_workspace_info()
         dlg = QInputDialog(self)
-        dlg.setStyleSheet(DARK)
+        dlg.setStyleSheet(Theme.get("msg"))
         dlg.setWindowTitle("Duplicate Workspace")
         dlg.setLabelText(f"Name for the copy of '{cur['name']}':")
         dlg.setTextValue(f"{cur['name']} (copy)")
@@ -283,7 +260,7 @@ class WorkspaceSwitcher(QDialog):
         info = self.wm.get_workspace_info(ws_id)
         name = info["name"] if info else ws_id
 
-        mb = QMessageBox(self); mb.setStyleSheet(DARK)
+        mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Delete Workspace")
         mb.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         mb.setText(
@@ -311,7 +288,7 @@ class WorkspaceEditDialog(QDialog):
         self.setWindowTitle("Edit Workspace" if ws_id else "New Workspace")
         self.setMinimumWidth(420)
         self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
-        self.setStyleSheet(DARK)
+        self.setStyleSheet(Theme.get("msg"))
         self._build()
         if self.info:
             self._populate()
@@ -367,7 +344,7 @@ class WorkspaceEditDialog(QDialog):
     def _save(self):
         name = self.inp_name.text().strip()
         if not name:
-            mb = QMessageBox(self); mb.setStyleSheet(DARK)
+            mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
             mb.setWindowTitle("Error"); mb.setText("Name cannot be empty"); mb.exec_(); return
 
         icon  = self.cmb_icon.currentData()

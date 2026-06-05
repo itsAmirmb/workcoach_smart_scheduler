@@ -22,51 +22,25 @@ from PyQt5.QtWidgets import (
 
 from event_logger  import EventLogger, PAUSE_REASON_LABELS
 from report_engine import ReportEngine, SessionReport, SessionSummary
+from theme import Theme
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Style
 # ─────────────────────────────────────────────────────────────────────────────
 
-STYLE = """
-QDialog, QWidget       { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-QTabWidget::pane       { border:1px solid #313244; border-radius:8px; }
-QTabBar::tab           { background:#313244; color:#a6adc8; padding:8px 18px;
-                         border-radius:6px 6px 0 0; margin-right:2px; }
-QTabBar::tab:selected  { background:#45475a; color:#cdd6f4; }
-QScrollArea            { background:transparent; border:none; }
-QLabel                 { background:transparent; }
-QTableWidget           { background:#181825; border:none; gridline-color:#313244;
-                         selection-background-color:#313244; }
-QTableWidget::item     { padding:6px; border-bottom:1px solid #313244; }
-QHeaderView::section   { background:#313244; color:#a6adc8; padding:8px;
-                         border:none; font-weight:bold; }
-QComboBox              { background:#313244; color:#cdd6f4;
-                         border:1px solid #45475a; border-radius:6px; padding:5px; }
-QComboBox::drop-down   { border:none; }
-QPushButton#btn_primary {
-    background:#89b4fa; color:#1e1e2e; border:none;
-    border-radius:8px; padding:8px 20px; font-weight:bold;
-}
-QPushButton#btn_primary:hover { background:#b4d0fa; }
-QPushButton#btn_secondary {
-    background:#313244; color:#cdd6f4; border:none;
-    border-radius:8px; padding:8px 16px;
-}
-QPushButton#btn_secondary:hover { background:#45475a; }
-QFrame#card { background:#313244; border-radius:10px; }
-QFrame#sep  { background:#45475a; max-height:1px; }
-"""
 
-COLORS = {
-    "green":  "#a6e3a1",
-    "blue":   "#89b4fa",
-    "orange": "#fab387",
-    "red":    "#f38ba8",
-    "purple": "#cba6f7",
-    "gray":   "#6c7086",
-    "yellow": "#f9e2af",
-    "teal":   "#94e2d5",
-}
+
+def COLORS() -> dict:
+    return {
+        "green":  Theme.color("green"),
+        "blue":   Theme.color("accent"),
+        "orange": Theme.color("peach"),
+        "red":    Theme.color("red"),
+        "purple": Theme.color("lavender"),
+        "gray":   Theme.color("text_muted"),
+        "yellow": Theme.color("yellow"),
+        "teal":   Theme.color("teal"),
+    }
 
 
 def _fmt_sec(sec: int) -> str:
@@ -106,7 +80,7 @@ def _card_widget(kv_pairs: list[tuple[str, str, str]]) -> QFrame:
         lv.setStyleSheet(f"color:{color}; font-size:17px; font-weight:bold;")
         lv.setAlignment(Qt.AlignCenter)
         ll  = QLabel(label)
-        ll.setStyleSheet("color:#6c7086; font-size:10px;")
+        ll.setStyleSheet(f"color:{Theme.color('text_faint')}; font-size:10px;")
         ll.setAlignment(Qt.AlignCenter)
         col.addWidget(lv); col.addWidget(ll)
         row.addLayout(col)
@@ -128,7 +102,7 @@ class SessionLogDialog(QDialog):
         self.setWindowTitle("📊 Session Logs & Analytics")
         self.setMinimumSize(960, 640)
         self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint)
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(Theme.get("log"))
         self._build()
         self._load_list()
 
@@ -140,7 +114,7 @@ class SessionLogDialog(QDialog):
 
         title = QLabel("📊 Session Logs & Analytics")
         title.setFont(QFont("Segoe UI", 16, QFont.Bold))
-        title.setStyleSheet("color:#89b4fa;")
+        title.setStyleSheet(f"color:{Theme.color('accent')};")
         main.addWidget(title)
 
         self.tabs = QTabWidget()
@@ -174,11 +148,11 @@ class SessionLogDialog(QDialog):
         self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tbl.setAlternatingRowColors(True)
-        self.tbl.setStyleSheet("QTableWidget{alternate-background-color:#1e1e2e;}")
+        self.tbl.setStyleSheet(f"QTableWidget{{alternate-background-color:{Theme.color('bg_mantle')};}}")
         self.tbl.doubleClicked.connect(self._on_double_click)
         vl.addWidget(self.tbl)
 
-        hint = _lbl("💡 Double-click a row to view the full session detail", COLORS["gray"])
+        hint = _lbl("💡 Double-click a row to view the full session detail", COLORS()["gray"])
         vl.addWidget(hint)
         return w
 
@@ -188,9 +162,11 @@ class SessionLogDialog(QDialog):
         self.tbl.setRowCount(len(summaries))
 
         for row, s in enumerate(summaries):
-            ec = COLORS["green"] if s.end_reason == "completed" else COLORS["red"]
+            ec = COLORS()["green"] if s.end_reason == "completed" else COLORS()["red"]
 
-            def cell(text, color="#cdd6f4", align=Qt.AlignCenter) -> QTableWidgetItem:
+            def cell(text, color=None, align=Qt.AlignCenter) -> QTableWidgetItem:
+                if color is None:
+                    color = Theme.color("text")
                 it = QTableWidgetItem(text)
                 it.setForeground(QColor(color))
                 it.setTextAlignment(align)
@@ -202,30 +178,30 @@ class SessionLogDialog(QDialog):
             self.tbl.setItem(row, 2,  cell(_fmt_dt(s.ended_at,   "%H:%M")))
             self.tbl.setItem(row, 3,  cell(f"{s.duration_min}m"))
             self.tbl.setItem(row, 4,  cell(f"{s.work_slots_done}/{s.work_slots_total}",
-                                           COLORS["blue"]))
+                                           COLORS()["blue"]))
             # Pauses count
-            pc = COLORS["orange"] if s.pause_count > 0 else COLORS["gray"]
+            pc = COLORS()["orange"] if s.pause_count > 0 else COLORS()["gray"]
             self.tbl.setItem(row, 5,  cell(str(s.pause_count), pc))
             # Reasons logged  e.g. "2/3"
             if s.pause_count > 0:
                 r_txt   = f"{s.pause_reasons_logged}/{s.pause_count}"
-                r_color = COLORS["teal"] if s.pause_reasons_logged == s.pause_count \
-                    else (COLORS["yellow"] if s.pause_reasons_logged > 0 else COLORS["gray"])
+                r_color = COLORS()["teal"] if s.pause_reasons_logged == s.pause_count \
+                    else (COLORS()["yellow"] if s.pause_reasons_logged > 0 else COLORS()["gray"])
             else:
-                r_txt, r_color = "—", COLORS["gray"]
+                r_txt, r_color = "—", COLORS()["gray"]
             self.tbl.setItem(row, 6,  cell(r_txt, r_color))
             self.tbl.setItem(row, 7,  cell(_fmt_sec(s.total_pause_sec),
-                                           COLORS["orange"] if s.total_pause_sec else COLORS["gray"]))
+                                           COLORS()["orange"] if s.total_pause_sec else COLORS()["gray"]))
             self.tbl.setItem(row, 8,  cell(_fmt_sec(int(s.avg_wait_sec))))
             # Progress
             if s.tasks_reviewed > 0:
                 self.tbl.setItem(row, 9, cell(
-                    f"{s.tasks_reviewed} tasks  +{s.total_progress_gained}%", COLORS["green"]))
+                    f"{s.tasks_reviewed} tasks  +{s.total_progress_gained}%", COLORS()["green"]))
             else:
-                self.tbl.setItem(row, 9, cell("—", COLORS["gray"]))
+                self.tbl.setItem(row, 9, cell("—", COLORS()["gray"]))
             # Efficiency
-            eff_c = (COLORS["green"] if s.efficiency_pct >= 80 else
-                     COLORS["yellow"] if s.efficiency_pct >= 50 else COLORS["red"])
+            eff_c = (COLORS()["green"] if s.efficiency_pct >= 80 else
+                     COLORS()["yellow"] if s.efficiency_pct >= 50 else COLORS()["red"])
             self.tbl.setItem(row, 10, cell(f"{s.efficiency_pct:.0f}%", eff_c))
             self.tbl.setItem(row, 11, cell(
                 "✅ Done" if s.end_reason == "completed" else "⏹ Stopped", ec))
@@ -246,7 +222,7 @@ class SessionLogDialog(QDialog):
         vl = QVBoxLayout(self._detail_widget)
         hint = QLabel("Double-click a session in the list to view its full detail.")
         hint.setAlignment(Qt.AlignCenter)
-        hint.setStyleSheet("color:#6c7086; font-size:13px; padding:40px;")
+        hint.setStyleSheet(f"color:{Theme.color('text_faint')}; font-size:13px; padding:40px;")
         vl.addWidget(hint)
         return self._detail_widget
 
@@ -269,9 +245,9 @@ class SessionLogDialog(QDialog):
 
         # ── Header ────────────────────────────────────────────────────────────
         h = QHBoxLayout()
-        h.addWidget(_lbl(f"Session  {rpt.session_id}", COLORS["blue"], 14, True))
+        h.addWidget(_lbl(f"Session  {rpt.session_id}", COLORS()["blue"], 14, True))
         h.addStretch()
-        ec = COLORS["green"] if rpt.end_reason == "completed" else COLORS["red"]
+        ec = COLORS()["green"] if rpt.end_reason == "completed" else COLORS()["red"]
         h.addWidget(_lbl(
             "✅ Completed" if rpt.end_reason == "completed" else "⏹ Stopped early",
             ec, 12, True))
@@ -280,13 +256,13 @@ class SessionLogDialog(QDialog):
 
         # ── Overview cards ────────────────────────────────────────────────────
         vl.addWidget(_card_widget([
-            ("🕐 Start",        _fmt_dt(rpt.started_at, "%H:%M:%S"), COLORS["blue"]),
-            ("🕐 End",          _fmt_dt(rpt.ended_at,   "%H:%M:%S"), COLORS["blue"]),
-            ("⏱ Duration",      _fmt_sec(rpt.session_duration_sec),  COLORS["purple"]),
-            ("💼 Work Slots",   f"{rpt.work_slots_done}/{rpt.work_slots_total}", COLORS["green"]),
-            ("⏸ Pauses",        str(rpt.pause_count),                COLORS["orange"]),
-            ("⏳ Total Paused", _fmt_sec(rpt.total_pause_sec),        COLORS["orange"]),
-            ("⚡ Efficiency",   f"{rpt.efficiency_pct:.0f}%",         COLORS["yellow"]),
+            ("🕐 Start",        _fmt_dt(rpt.started_at, "%H:%M:%S"), COLORS()["blue"]),
+            ("🕐 End",          _fmt_dt(rpt.ended_at,   "%H:%M:%S"), COLORS()["blue"]),
+            ("⏱ Duration",      _fmt_sec(rpt.session_duration_sec),  COLORS()["purple"]),
+            ("💼 Work Slots",   f"{rpt.work_slots_done}/{rpt.work_slots_total}", COLORS()["green"]),
+            ("⏸ Pauses",        str(rpt.pause_count),                COLORS()["orange"]),
+            ("⏳ Total Paused", _fmt_sec(rpt.total_pause_sec),        COLORS()["orange"]),
+            ("⚡ Efficiency",   f"{rpt.efficiency_pct:.0f}%",         COLORS()["yellow"]),
         ]))
 
         # ── Pauses ────────────────────────────────────────────────────────────
@@ -295,23 +271,23 @@ class SessionLogDialog(QDialog):
             logged   = rpt.pause_reasons_logged
             total_p  = rpt.pause_count
             hdr_text = f"⏸ Pauses  ({total_p}  ·  {logged}/{total_p} reasons logged)"
-            vl.addWidget(_lbl(hdr_text, COLORS["orange"], 13, True))
+            vl.addWidget(_lbl(hdr_text, COLORS()["orange"], 13, True))
 
             for i, p in enumerate(rpt.pauses, 1):
                 # Row 1: timing
                 r1 = QHBoxLayout(); r1.setSpacing(12)
-                r1.addWidget(_lbl(f"#{i}", COLORS["gray"], 11))
+                r1.addWidget(_lbl(f"#{i}", COLORS()["gray"], 11))
                 r1.addWidget(_lbl(f"Paused: {_fmt_dt(p.paused_at, '%H:%M:%S')}",
-                                  COLORS["blue"], 11))
+                                  COLORS()["blue"], 11))
                 r1.addWidget(_lbl(
                     f"Resumed: {_fmt_dt(p.resumed_at, '%H:%M:%S')}"
                     if p.resumed_at else "Never resumed",
-                    COLORS["gray"], 11))
+                    COLORS()["gray"], 11))
                 r1.addWidget(_lbl(f"Duration: {_fmt_sec(p.duration_sec)}",
-                                  COLORS["orange"], 11, True))
+                                  COLORS()["orange"], 11, True))
                 if p.slot_type:
                     r1.addWidget(_lbl(f"[{p.slot_type.replace('_',' ')}]",
-                                      COLORS["gray"], 10))
+                                      COLORS()["gray"], 10))
                 r1.addStretch()
                 vl.addLayout(r1)
 
@@ -319,17 +295,17 @@ class SessionLogDialog(QDialog):
                 if p.reason_category:
                     r2 = QHBoxLayout(); r2.setSpacing(8)
                     r2.addSpacing(20)   # indent
-                    r2.addWidget(_lbl("↳ Reason:", COLORS["gray"], 10))
+                    r2.addWidget(_lbl("↳ Reason:", COLORS()["gray"], 10))
                     r2.addWidget(_lbl(p.reason_label or p.reason_category,
-                                      COLORS["teal"], 11, True))
+                                      COLORS()["teal"], 11, True))
                     if p.reason_notes:
-                        r2.addWidget(_lbl(f'"{p.reason_notes}"', COLORS["gray"], 11))
+                        r2.addWidget(_lbl(f'"{p.reason_notes}"', COLORS()["gray"], 11))
                     r2.addStretch()
                     vl.addLayout(r2)
                 else:
                     r2 = QHBoxLayout()
                     r2.addSpacing(20)
-                    r2.addWidget(_lbl("↳ No reason logged", COLORS["gray"], 10))
+                    r2.addWidget(_lbl("↳ No reason logged", COLORS()["gray"], 10))
                     r2.addStretch()
                     vl.addLayout(r2)
 
@@ -340,49 +316,49 @@ class SessionLogDialog(QDialog):
             max_w = rpt.max_break_wait_sec
             vl.addWidget(_lbl(
                 f"☕ Break Wait Times  (avg: {_fmt_sec(avg_w)}  ·  max: {_fmt_sec(max_w)})",
-                COLORS["purple"], 13, True))
+                COLORS()["purple"], 13, True))
             for i, w in enumerate(rpt.break_waits, 1):
                 row = QHBoxLayout(); row.setSpacing(12)
-                row.addWidget(_lbl(f"#{i}", COLORS["gray"], 11))
+                row.addWidget(_lbl(f"#{i}", COLORS()["gray"], 11))
                 row.addWidget(_lbl("☕ Short" if "short" in w.break_type else "🌙 Long",
-                                   COLORS["gray"], 11))
+                                   COLORS()["gray"], 11))
                 row.addWidget(_lbl(f"Waited: {_fmt_sec(w.wait_duration_sec)}",
-                                   COLORS["purple"], 11, True))
+                                   COLORS()["purple"], 11, True))
                 row.addWidget(_lbl(
                     f"Ready at: {_fmt_dt(w.ready_at, '%H:%M:%S')}"
-                    if w.ready_at else "Never confirmed", COLORS["gray"], 11))
+                    if w.ready_at else "Never confirmed", COLORS()["gray"], 11))
                 row.addStretch()
                 vl.addLayout(row)
 
         # ── Slot timeline ─────────────────────────────────────────────────────
         if rpt.slots:
             vl.addWidget(_sep())
-            vl.addWidget(_lbl("📅 Slot Timeline", COLORS["blue"], 13, True))
-            type_colors = {"work": COLORS["blue"], "short_break": COLORS["green"],
-                           "long_break": COLORS["purple"]}
+            vl.addWidget(_lbl("📅 Slot Timeline", COLORS()["blue"], 13, True))
+            type_colors = {"work": COLORS()["blue"], "short_break": COLORS()["green"],
+                           "long_break": COLORS()["purple"]}
             type_icons  = {"work": "💼", "short_break": "☕", "long_break": "🌙"}
-            outcome_c   = {"completed": COLORS["green"], "skipped": COLORS["yellow"],
-                           "interrupted": COLORS["red"]}
+            outcome_c   = {"completed": COLORS()["green"], "skipped": COLORS()["yellow"],
+                           "interrupted": COLORS()["red"]}
             for s in rpt.slots:
                 row = QHBoxLayout(); row.setSpacing(10)
-                tc  = type_colors.get(s.slot_type, COLORS["gray"])
+                tc  = type_colors.get(s.slot_type, COLORS()["gray"])
                 ic  = type_icons.get(s.slot_type, "▪")
                 lbl_type = _lbl(
                     f"{ic} #{s.slot_index} {s.slot_type.replace('_',' ').title()}", tc, 11)
                 lbl_type.setFixedWidth(170)
                 row.addWidget(lbl_type)
                 if s.task_title:
-                    row.addWidget(_lbl(s.task_title, COLORS["gray"], 11))
-                row.addWidget(_lbl(_fmt_dt(s.started_at, "%H:%M:%S"), COLORS["gray"], 11))
-                row.addWidget(_lbl("→", COLORS["gray"], 11))
+                    row.addWidget(_lbl(s.task_title, COLORS()["gray"], 11))
+                row.addWidget(_lbl(_fmt_dt(s.started_at, "%H:%M:%S"), COLORS()["gray"], 11))
+                row.addWidget(_lbl("→", COLORS()["gray"], 11))
                 row.addWidget(_lbl(
                     _fmt_dt(s.ended_at, "%H:%M:%S") if s.ended_at else "—",
-                    COLORS["gray"], 11))
+                    COLORS()["gray"], 11))
                 row.addWidget(_lbl(
                     f"({_fmt_sec(s.actual_duration_sec)} / {s.planned_duration_min}m)",
-                    COLORS["gray"], 10))
+                    COLORS()["gray"], 10))
                 row.addWidget(_lbl(s.outcome.upper(),
-                                   outcome_c.get(s.outcome, COLORS["gray"]), 10, True))
+                                   outcome_c.get(s.outcome, COLORS()["gray"]), 10, True))
                 row.addStretch()
                 vl.addLayout(row)
 
@@ -398,28 +374,28 @@ class SessionLogDialog(QDialog):
             if avg_d:      parts.append(f"avg {avg_d:+.0f}%/task")
             if n_done:     parts.append(f"{n_done} completed ✅")
             vl.addWidget(_lbl("✏️ Manual Progress  (" + "  ·  ".join(parts) + ")",
-                               COLORS["green"], 13, True))
+                               COLORS()["green"], 13, True))
             for entry in rpt.progress_entries:
                 row = QHBoxLayout(); row.setSpacing(12)
-                name = _lbl(f"📌 {entry.task_title}", COLORS["gray"], 11)
+                name = _lbl(f"📌 {entry.task_title}", COLORS()["gray"], 11)
                 name.setFixedWidth(200)
                 row.addWidget(name)
-                row.addWidget(_lbl(f"{entry.progress_before}%", COLORS["gray"], 11))
-                row.addWidget(_lbl("→", COLORS["gray"], 11))
-                row.addWidget(_lbl(f"{entry.progress_after}%", COLORS["blue"], 11, True))
-                dc = COLORS["green"] if entry.delta > 0 else (
-                     COLORS["red"] if entry.delta < 0 else COLORS["gray"])
+                row.addWidget(_lbl(f"{entry.progress_before}%", COLORS()["gray"], 11))
+                row.addWidget(_lbl("→", COLORS()["gray"], 11))
+                row.addWidget(_lbl(f"{entry.progress_after}%", COLORS()["blue"], 11, True))
+                dc = COLORS()["green"] if entry.delta > 0 else (
+                     COLORS()["red"] if entry.delta < 0 else COLORS()["gray"])
                 row.addWidget(_lbl(
                     f"(+{entry.delta}%)" if entry.delta >= 0 else f"({entry.delta}%)",
                     dc, 11, True))
                 if entry.marked_done:
-                    row.addWidget(_lbl("  ✅ DONE", COLORS["green"], 11, True))
+                    row.addWidget(_lbl("  ✅ DONE", COLORS()["green"], 11, True))
                 row.addStretch()
                 vl.addLayout(row)
         elif rpt.work_slots_done > 0:
             vl.addWidget(_sep())
             vl.addWidget(_lbl("✏️ Manual Progress  —  review dialog was skipped",
-                               COLORS["gray"], 12))
+                               COLORS()["gray"], 12))
 
         vl.addStretch()
         scroll.setWidget(container)
@@ -467,28 +443,28 @@ class SessionLogDialog(QDialog):
             if p.most_common_pause_reason else "—"
         )
         self._period_vl.addWidget(_card_widget([
-            ("📅 Sessions",           str(p.total_sessions),                       COLORS["blue"]),
-            ("💼 Total Work",          f"{p.total_work_min}m",                      COLORS["green"]),
-            ("⏱ Avg Session",          f"{p.avg_session_min:.0f}m",                COLORS["purple"]),
-            ("⏸ Avg Pauses/Ses",       f"{p.avg_pauses_per_session:.1f}",          COLORS["orange"]),
-            ("⏳ Avg Pause",           _fmt_sec(int(p.avg_pause_duration_sec)),     COLORS["orange"]),
-            ("☕ Avg Break Wait",      _fmt_sec(int(p.avg_break_wait_sec)),         COLORS["purple"]),
-            ("✏️ Avg Progress/Ses",    f"+{p.avg_progress_per_session:.0f}%",       COLORS["green"]),
-            ("🏆 Best Day",            p.most_productive_day or "—",                COLORS["yellow"]),
+            ("📅 Sessions",           str(p.total_sessions),                       COLORS()["blue"]),
+            ("💼 Total Work",          f"{p.total_work_min}m",                      COLORS()["green"]),
+            ("⏱ Avg Session",          f"{p.avg_session_min:.0f}m",                COLORS()["purple"]),
+            ("⏸ Avg Pauses/Ses",       f"{p.avg_pauses_per_session:.1f}",          COLORS()["orange"]),
+            ("⏳ Avg Pause",           _fmt_sec(int(p.avg_pause_duration_sec)),     COLORS()["orange"]),
+            ("☕ Avg Break Wait",      _fmt_sec(int(p.avg_break_wait_sec)),         COLORS()["purple"]),
+            ("✏️ Avg Progress/Ses",    f"+{p.avg_progress_per_session:.0f}%",       COLORS()["green"]),
+            ("🏆 Best Day",            p.most_productive_day or "—",                COLORS()["yellow"]),
         ]))
 
         # Callout cards
         callouts = []
         if p.most_improved_task:
-            callouts.append(("🥇 Most improved task", p.most_improved_task, COLORS["green"]))
+            callouts.append(("🥇 Most improved task", p.most_improved_task, COLORS()["green"]))
         if p.most_common_pause_reason:
-            callouts.append(("⏸ Top pause reason", pause_reason_display, COLORS["orange"]))
+            callouts.append(("⏸ Top pause reason", pause_reason_display, COLORS()["orange"]))
         if callouts:
             row = QHBoxLayout(); row.setSpacing(10)
             for label, value, color in callouts:
                 c = QFrame(); c.setObjectName("card")
                 cl = QHBoxLayout(c); cl.setContentsMargins(14, 10, 14, 10); cl.setSpacing(8)
-                cl.addWidget(_lbl(label + ":", COLORS["gray"], 11))
+                cl.addWidget(_lbl(label + ":", COLORS()["gray"], 11))
                 cl.addWidget(_lbl(value, color, 12, True))
                 cl.addStretch()
                 row.addWidget(c)
@@ -496,30 +472,30 @@ class SessionLogDialog(QDialog):
 
         if not p.sessions:
             lbl = QLabel(f"No sessions found in the last {days} days.")
-            lbl.setStyleSheet("color:#6c7086; font-size:13px; padding:20px;")
+            lbl.setStyleSheet(f"color:{Theme.color('text_faint')}; font-size:13px; padding:20px;")
             lbl.setAlignment(Qt.AlignCenter)
             self._period_vl.addWidget(lbl)
         else:
             self._period_vl.addWidget(_sep())
             self._period_vl.addWidget(
-                _lbl(f"Sessions — last {days} days", COLORS["gray"], 11))
+                _lbl(f"Sessions — last {days} days", COLORS()["gray"], 11))
             for s in p.sessions:
                 row = QHBoxLayout(); row.setSpacing(14)
                 row.addWidget(_lbl(_fmt_dt(s.started_at, "%Y-%m-%d %H:%M"),
-                                   COLORS["gray"], 11))
+                                   COLORS()["gray"], 11))
                 row.addWidget(_lbl(f"{s.work_slots_done}/{s.work_slots_total} slots",
-                                   COLORS["blue"], 11))
+                                   COLORS()["blue"], 11))
                 # pause summary
                 if s.pause_count > 0:
                     row.addWidget(_lbl(
                         f"⏸ {s.pause_count}  ({s.pause_reasons_logged} reasons)",
-                        COLORS["orange"], 11))
-                row.addWidget(_lbl(f"{s.efficiency_pct:.0f}% eff", COLORS["yellow"], 11))
+                        COLORS()["orange"], 11))
+                row.addWidget(_lbl(f"{s.efficiency_pct:.0f}% eff", COLORS()["yellow"], 11))
                 if s.tasks_reviewed > 0:
                     row.addWidget(_lbl(
                         f"✏️ {s.tasks_reviewed} tasks +{s.total_progress_gained}%",
-                        COLORS["green"], 11))
-                ec = COLORS["green"] if s.end_reason == "completed" else COLORS["red"]
+                        COLORS()["green"], 11))
+                ec = COLORS()["green"] if s.end_reason == "completed" else COLORS()["red"]
                 row.addWidget(_lbl(s.end_reason, ec, 11))
                 row.addStretch()
                 self._period_vl.addLayout(row)

@@ -11,23 +11,20 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QDateTime
 from db_manager import DatabaseManager
+from theme import Theme
 
 PRIORITY_MAP    = {1:"🟢 Low", 2:"🔵 Medium", 3:"🟠 High", 4:"🔴 Urgent"}
-PRIORITY_COLORS = {1:"#a6e3a1", 2:"#89b4fa", 3:"#fab387", 4:"#f38ba8"}
-STATUS_MAP      = {"todo":("⏳","#7f849c"), "in_progress":("🔄","#89b4fa"), "done":("✅","#a6e3a1")}
-GROUP_ACCENT_COLORS = [
-    "#89b4fa","#a6e3a1","#fab387","#f38ba8",
-    "#cba6f7","#94e2d5","#f9e2af","#eba0ac",
-]
+def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
+STATUS_MAP = {"todo":("⏳","text_muted"), "in_progress":("🔄","accent"), "done":("✅","green")}
 
-DARK_MSG = """
-    QMessageBox { background:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-    QLabel      { background:transparent; color:#cdd6f4; }
-    QPushButton { background:#313244; color:#cdd6f4; border:none;
-                  border-radius:6px; padding:6px 16px; }
-    QPushButton:hover { background:#45475a; }
-    QPushButton:default { background:#89b4fa; color:#1e1e2e; font-weight:bold; }
-"""
+def GROUP_ACCENT_COLORS() -> list:
+    p = Theme._p
+    return [
+        p["accent"], p["green"],   p["peach"],  p["red"],
+        p["lavender"], p["teal"],  p["yellow"], p["maroon"],
+    ]
+
+def DARK_MSG() -> str: return Theme.get("msg")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Task Row Widget
@@ -76,17 +73,17 @@ class TaskRowWidget(QFrame):
 
         # Row 1: status icon + title + priority
         row1 = QHBoxLayout(); row1.setSpacing(8)
-        status_icon, _ = STATUS_MAP.get(task.get("status","todo"), ("⏳","#7f849c"))
+        status_icon, _ = STATUS_MAP.get(task.get("status","todo"), ("⏳","text_muted"))
         lbl_s = QLabel(status_icon); lbl_s.setFixedWidth(20); row1.addWidget(lbl_s)
 
         lbl_title = QLabel(task["title"])
         if is_done:
-            lbl_title.setStyleSheet("font-size:13px;font-weight:bold;color:#45475a;text-decoration:line-through;")
+            lbl_title.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};text-decoration:line-through;")
         else:
-            lbl_title.setStyleSheet("font-size:13px;font-weight:bold;color:#cdd6f4;")
+            lbl_title.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};")
         row1.addWidget(lbl_title); row1.addStretch()
 
-        pri   = task.get("priority",2); color = PRIORITY_COLORS.get(pri,"#89b4fa")
+        pri   = task.get("priority",2); color = PRIORITY_COLORS().get(pri, Theme.color("accent"))
         lbl_p = QLabel(PRIORITY_MAP.get(pri,"")); lbl_p.setStyleSheet(f"color:{color};font-size:11px;")
         row1.addWidget(lbl_p)
         info_col.addLayout(row1)
@@ -112,7 +109,7 @@ class TaskRowWidget(QFrame):
                 dl      = datetime.fromisoformat(dl_str)
                 is_late = dl < now and not is_done
                 lbl_dl  = QLabel(f"📅 {dl.strftime('%y/%m/%d %H:%M')}")
-                lbl_dl.setStyleSheet(f"color:{'#f38ba8' if is_late else '#7f849c'};font-size:11px;")
+                lbl_dl.setStyleSheet(f"color:{Theme.color('red') if is_late else Theme.color('text_muted')};font-size:11px;")
                 row2.addWidget(lbl_dl)
             except Exception:
                 pass
@@ -173,7 +170,8 @@ class TaskRowWidget(QFrame):
         if self.group:
             self.group.update_group_checkbox()
         # highlight ردیف
-        self.setStyleSheet("TaskRowWidget{background:#2a2a45;border-radius:8px;}" if checked else "")
+        bg = Theme.color("bg_surface0") if checked else "transparent"
+        self.setStyleSheet(f"TaskRowWidget{{background:{bg};border-radius:8px;}}")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -202,9 +200,9 @@ class CategoryGroupWidget(QWidget):
         self.header = QFrame(); self.header.setObjectName("group_header")
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.setStyleSheet(
-            f"QFrame#group_header{{background:#252535;border-radius:10px;"
+            f"QFrame#group_header{{background:{Theme.color('bg_card_alt')};border-radius:10px;"
             f"border-left:4px solid {self.accent_color};}}"
-            f"QFrame#group_header:hover{{background:#2a2a40;}}"
+            f"QFrame#group_header:hover{{background:{Theme.color('bg_surface0')};}}"
         )
         h = QHBoxLayout(self.header); h.setContentsMargins(14,10,10,10); h.setSpacing(10)
 
@@ -219,15 +217,15 @@ class CategoryGroupWidget(QWidget):
         self.chk_group.setObjectName("group_checkbox")
         self.chk_group.setFixedSize(18, 18)
         self.chk_group.setStyleSheet(f"""
-            QCheckBox::indicator {{
-                width: 16px; height: 16px; border-radius: 4px;
-                border: 1px solid {self.accent_color};
-                background: #1e1e2e;
-            }}
-            QCheckBox::indicator:checked {{
-                background: {self.accent_color};
-            }}
-        """)
+                QCheckBox::indicator {{
+                    width: 16px; height: 16px; border-radius: 4px;
+                    border: 1px solid {self.accent_color};
+                    background: {Theme.color('bg_base')};
+                }}
+                QCheckBox::indicator:checked {{
+                    background: {self.accent_color};
+                }}
+            """)
         self.chk_group.stateChanged.connect(self._on_group_select)
         h.addWidget(self.chk_group)
 
@@ -242,19 +240,19 @@ class CategoryGroupWidget(QWidget):
         for text in [f"📌 {stats['done']}/{stats['total']}",
                      f"⏱ {stats['total_minutes']//60}h{stats['total_minutes']%60}m"]:
             lbl = QLabel(text)
-            lbl.setStyleSheet("font-size:11px;color:#a6adc8;background:transparent;")
+            lbl.setStyleSheet(f"font-size:11px;color:{Theme.color('text_sub')};background:transparent;")
             h.addWidget(lbl)
 
         pb = QProgressBar(); pb.setRange(0,100); pb.setValue(stats["group_progress"])
         pb.setTextVisible(False); pb.setFixedSize(60,6)
         pb.setStyleSheet(
-            f"QProgressBar{{background:#313244;border-radius:3px;}}"
+            f"QProgressBar{{background:{Theme.color('bg_surface0')};border-radius:3px;}}"
             f"QProgressBar::chunk{{background:{self.accent_color};border-radius:3px;}}"
         )
         h.addWidget(pb)
 
         lbl_pct = QLabel(f"{stats['group_progress']}%")
-        lbl_pct.setStyleSheet("font-size:11px;color:#7f849c;background:transparent;"); lbl_pct.setFixedWidth(32)
+        lbl_pct.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
         h.addWidget(lbl_pct)
 
         # Group action buttons
@@ -376,7 +374,7 @@ class CategoryManagerDialog(QDialog):
     def _build(self):
         main = QVBoxLayout(self); main.setContentsMargins(20,20,20,20); main.setSpacing(12)
 
-        title = QLabel("Defined Categories"); title.setStyleSheet("font-size:15px;font-weight:bold;color:#cdd6f4;")
+        title = QLabel("Defined Categories"); title.setStyleSheet(f"font-size:15px;font-weight:bold;color:{Theme.color('text')};")
         main.addWidget(title)
 
         self.list_widget = QListWidget(); self.list_widget.setObjectName("cat_list")
@@ -416,14 +414,14 @@ class CategoryManagerDialog(QDialog):
         return item.data(Qt.UserRole) if item else None
 
     def _new_category(self):
-        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG())
         dlg.setWindowTitle("New Category"); dlg.setLabelText("Category name:")
         dlg.setTextValue("")
         if not dlg.exec_(): return
         name = dlg.textValue().strip()
         if not name: return
         if name in self.db.get_categories():
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
             mb.setWindowTitle("Duplicate"); mb.setText(f"Category '{name}' already exists"); mb.exec_(); return
         self.db.add_category(name)
         self._load()
@@ -434,9 +432,9 @@ class CategoryManagerDialog(QDialog):
     def _rename_selected(self):
         cat = self._selected_cat()
         if not cat:
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
             mb.setWindowTitle("Select"); mb.setText("Please select a category first"); mb.exec_(); return
-        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG())
         dlg.setWindowTitle("Rename Category"); dlg.setLabelText(f"New name for '{cat}':")
         dlg.setTextValue(cat)
         if not dlg.exec_(): return
@@ -448,13 +446,13 @@ class CategoryManagerDialog(QDialog):
     def _delete_selected(self):
         cat = self._selected_cat()
         if not cat:
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
             mb.setWindowTitle("Select"); mb.setText("Please select a category first"); mb.exec_(); return
 
         tasks_in_cat = [t for t in self.db.get_all_tasks() if t.get("category")==cat]
         choices      = ["❌ Delete all tasks in this group", "📦 Move tasks to 'General'"]
 
-        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG)
+        dlg = QInputDialog(self); dlg.setStyleSheet(DARK_MSG())
         dlg.setWindowTitle("Delete Category")
         dlg.setLabelText(f"Category '{cat}' has {len(tasks_in_cat)} tasks.\nWhat should happen?")
         dlg.setComboBoxItems(choices); dlg.setComboBoxEditable(False)
@@ -462,7 +460,7 @@ class CategoryManagerDialog(QDialog):
         choice = dlg.textValue()
 
         if choice == choices[0]:
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
             mb.setWindowTitle("Confirm"); mb.setStandardButtons(QMessageBox.Yes|QMessageBox.No)
             mb.setText(f"Delete all {len(tasks_in_cat)} tasks?")
             if mb.exec_() == QMessageBox.Yes:
@@ -474,35 +472,7 @@ class CategoryManagerDialog(QDialog):
         self._load()
 
     def _apply_style(self):
-        self.setStyleSheet("""
-            QDialog,QWidget{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';}
-            QLabel{background:transparent;color:#cdd6f4;}
-            QListWidget#cat_list{background:#181825;border:1px solid #313244;
-                border-radius:8px;color:#cdd6f4;font-size:13px;padding:4px;}
-            QListWidget#cat_list::item{padding:10px 8px;border-radius:6px;}
-            QListWidget#cat_list::item:selected{background:#313244;color:#89b4fa;}
-            QListWidget#cat_list::item:hover{background:#252535;}
-            QPushButton#btn_primary{background:#89b4fa;color:#1e1e2e;border:none;
-                border-radius:8px;padding:8px 16px;font-weight:bold;}
-            QPushButton#btn_primary:hover{background:#b4d0fa;}
-            QPushButton#btn_secondary{background:#313244;color:#cdd6f4;border:none;
-                border-radius:8px;padding:8px 14px;}
-            QPushButton#btn_secondary:hover{background:#45475a;}
-            QPushButton#btn_danger{background:#f38ba822;color:#f38ba8;
-                border:1px solid #f38ba844;border-radius:8px;padding:8px 14px;}
-            QPushButton#btn_danger:hover{background:#f38ba844;}
-                           QPushButton#task_exclude_btn {
-                background: transparent;
-                color: #f38ba8;
-                border: none;
-                font-size: 14px;
-            }
-            QPushButton#task_exclude_btn:hover {
-                background: #313244;
-                border-radius: 6px;
-            }
-                           
-        """)
+        self.setStyleSheet(Theme.get("dialog"))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -592,7 +562,7 @@ class TaskDialog(QDialog):
     def _save(self):
         title = self.inp_title.text().strip()
         if not title:
-            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG)
+            mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
             mb.setWindowTitle("Error"); mb.setText("Title cannot be empty"); mb.exec_()
             return
 
@@ -625,15 +595,7 @@ class TaskDialog(QDialog):
         self.accept()
 
     def _apply_style(self):
-        self.setStyleSheet("""
-            QDialog,QWidget{background:#1e1e2e;color:#cdd6f4;font-family:'Segoe UI';}
-            QLabel{background:transparent;color:#cdd6f4;}
-            QLineEdit,QSpinBox,QComboBox,QTextEdit,QDateTimeEdit{
-                background:#313244;color:#cdd6f4;border:1px solid #45475a;border-radius:6px;padding:5px;}
-            QPushButton{background:#313244;color:#cdd6f4;border:none;border-radius:8px;padding:8px 18px;}
-            QPushButton#btn_primary{background:#89b4fa;color:#1e1e2e;font-weight:bold;}
-            QPushButton#btn_primary:hover{background:#b4d0fa;}
-        """)
+        self.setStyleSheet(Theme.get("dialog"))
 
 
         

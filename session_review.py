@@ -17,43 +17,11 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 from db_manager import DatabaseManager
+from theme import Theme
 
-PRIORITY_COLORS = {1: "#a6e3a1", 2: "#89b4fa", 3: "#fab387", 4: "#f38ba8"}
 PRIORITY_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
 
-DARK_STYLE = """
-    QDialog, QWidget { background-color:#1e1e2e; color:#cdd6f4; font-family:'Segoe UI'; }
-    QScrollArea       { background:transparent; border:none; }
-    QLabel            { background:transparent; color:#cdd6f4; }
-    QLabel#subtitle   { color:#a6adc8; font-size:13px; }
-    QLabel#task_info  { color:#7f849c; font-size:11px; }
-    QLabel#lbl_status { color:#a6e3a1; font-size:12px;
-                        background:#1a2a1a; border-radius:6px; padding:6px; }
-    QLabel#pct_lbl    { color:#89b4fa; }
-    QFrame#task_frame { background:#313244; border-radius:10px; padding:10px; }
-    QSlider::groove:horizontal { height:6px; background:#45475a; border-radius:3px; }
-    QSlider::handle:horizontal {
-        background:#89b4fa; width:18px; height:18px; margin:-6px 0; border-radius:9px;
-    }
-    QSlider::sub-page:horizontal          { background:#89b4fa; border-radius:3px; }
-    QSlider:disabled::handle:horizontal   { background:#45475a; }
-    QSlider:disabled::sub-page:horizontal { background:#313244; }
-    QPushButton#btn_primary {
-        background:#89b4fa; color:#1e1e2e; border:none;
-        border-radius:8px; padding:10px 24px; font-size:13px; font-weight:bold;
-    }
-    QPushButton#btn_primary:hover { background:#b4d0fa; }
-    QPushButton#btn_secondary {
-        background:#45475a; color:#cdd6f4; border:none;
-        border-radius:8px; padding:10px 24px; font-size:13px;
-    }
-    QPushButton#btn_secondary:hover { background:#585b70; }
-    QPushButton#btn_edit {
-        background:#fab38722; color:#fab387;
-        border:1px solid #fab38744; border-radius:8px; padding:10px 20px; font-size:13px;
-    }
-    QPushButton#btn_edit:hover { background:#fab38744; }
-"""
+def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
 
 
 class SessionReviewDialog(QDialog):
@@ -80,7 +48,7 @@ class SessionReviewDialog(QDialog):
             self.task_ids = worked_task_ids
 
         self._build_ui()
-        self.setStyleSheet(DARK_STYLE)
+        self.setStyleSheet(Theme.get("dialog"))
 
     # ── UI ────────────────────────────────────────────────────────────────────
 
@@ -162,7 +130,7 @@ class SessionReviewDialog(QDialog):
 
         header = QHBoxLayout()
         pri   = task.get("priority", 2)
-        color = PRIORITY_COLORS.get(pri, "#89b4fa")
+        color = PRIORITY_COLORS().get(pri, Theme.color("accent"))
 
         name_lbl = QLabel(f"📌 {task['title']}")
         name_lbl.setFont(QFont("Segoe UI", 11, QFont.Bold))
