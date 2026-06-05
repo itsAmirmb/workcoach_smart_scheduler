@@ -599,9 +599,9 @@ class DesktopWidget(QWidget):
             QPushButton#btn_ctrl{{background:{Theme.color('bg_surface0')};color:{Theme.color('text')};border:none;
                 border-radius:{br}px;padding:{btn_pad}px;font-size:{f_large}px;}}
             QPushButton#btn_ctrl:hover{{background:{Theme.color('bg_surface1')};}}
-            QPushButton#btn_icon{{background:transparent;color:{Theme.color('text_sub')};border:none;font-size:{f_large}px;}}
+            QPushButton#btn_icon{{background:transparent;color:{Theme.color('text_sub')};border:none;font-size:{f_large}px;padding:0px;}}
             QPushButton#btn_icon:hover{{color:{Theme.color('text')};}}
-            QPushButton#btn_exit{{background:transparent;color:{Theme.color('text_muted')};border:none;font-size:{f_normal}px;}}
+            QPushButton#btn_exit{{background:transparent;color:{Theme.color('text_muted')};border:none;font-size:{f_normal}px;padding:0px;}}
             QPushButton#btn_exit:hover{{color:{Theme.color('red')};}}
             QPushButton#btn_stop{{background:{Theme.color('red')}22;color:{Theme.color('red')};
                 border:1px solid {Theme.color('red')}44;border-radius:{br}px;
