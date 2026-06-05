@@ -613,9 +613,13 @@ class DesktopWidget(QWidget):
             QProgressBar#session_progress::chunk{{background:{Theme.color('green')};border-radius:{pb_h2//2}px;}}
         """)
         # Also fix header button sizes
-        for btn_name in ("btn_order","btn_panel","btn_exit"):
+        for btn_name in ("btn_order", "btn_panel", "btn_exit", "btn_mini"):
             btn = getattr(self, btn_name, None)
             if btn: btn.setFixedSize(int(28*s), int(28*s))
+
+        for btn_name in ("btn_pause", "btn_skip", "btn_stop", "btn_reward"):
+            btn = getattr(self, btn_name, None)
+            if btn: btn.setFixedWidth(int(40*s))
         self.slot_progress.setFixedHeight(pb_h)
         self.session_progress.setFixedHeight(pb_h2)
 

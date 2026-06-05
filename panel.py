@@ -921,6 +921,22 @@ class ManagementPanel(QMainWindow):
         app_layout.addStretch()
         layout.addWidget(grp_appearance)
 
+        # ── Size  ────────────────────────────────────────────────────────
+        grp_ui = QGroupBox("💻 Widget Size"); form3 = QFormLayout(grp_ui)
+        self.spin_opacity = QDoubleSpinBox(); self.spin_opacity.setRange(0.3,1.0); self.spin_opacity.setSingleStep(0.05)
+        self.spin_opacity.setValue(cfg.get("widget_opacity",0.92))
+        self.spin_scale = QDoubleSpinBox(); self.spin_scale.setRange(0.7,2.5); self.spin_scale.setSingleStep(0.1)
+        self.spin_scale.setDecimals(1); self.spin_scale.setSuffix("x")
+        self.spin_scale.setValue(cfg.get("ui_scale",1.0))
+        self.spin_scale.setToolTip("0.8=small  1.0=normal  1.5=large  2.0=xlarge")
+        self.chk_transp = QCheckBox("Transparent background"); self.chk_transp.setChecked(cfg.get("widget_transparent_bg",True))
+        self.chk_aot    = QCheckBox("Always on top");          self.chk_aot.setChecked(cfg.get("widget_always_on_top",True))
+        form3.addRow("Opacity:", self.spin_opacity)
+        form3.addRow("UI Scale:", self.spin_scale)
+        form3.addRow("Background:", self.chk_transp)
+        form3.addRow("Window:", self.chk_aot)
+        layout.addWidget(grp_ui)
+
         # ── Timing ───────────────────────────────────────────────────────────
         grp_t = QGroupBox("⏱️ Timing"); form = QFormLayout(grp_t)
         self.spin_work  = QSpinBox(); self.spin_work.setRange(5,120);  self.spin_work.setSuffix(" min")
@@ -948,21 +964,7 @@ class ManagementPanel(QMainWindow):
         form2.addRow("Work hours per day:", self.spin_hours)
         layout.addWidget(grp_h)
 
-        # ── Appearance ────────────────────────────────────────────────────────
-        grp_ui = QGroupBox("🎨 Appearance"); form3 = QFormLayout(grp_ui)
-        self.spin_opacity = QDoubleSpinBox(); self.spin_opacity.setRange(0.3,1.0); self.spin_opacity.setSingleStep(0.05)
-        self.spin_opacity.setValue(cfg.get("widget_opacity",0.92))
-        self.spin_scale = QDoubleSpinBox(); self.spin_scale.setRange(0.7,2.5); self.spin_scale.setSingleStep(0.1)
-        self.spin_scale.setDecimals(1); self.spin_scale.setSuffix("x")
-        self.spin_scale.setValue(cfg.get("ui_scale",1.0))
-        self.spin_scale.setToolTip("0.8=small  1.0=normal  1.5=large  2.0=xlarge")
-        self.chk_transp = QCheckBox("Transparent background"); self.chk_transp.setChecked(cfg.get("widget_transparent_bg",True))
-        self.chk_aot    = QCheckBox("Always on top");          self.chk_aot.setChecked(cfg.get("widget_always_on_top",True))
-        form3.addRow("Opacity:", self.spin_opacity)
-        form3.addRow("UI Scale:", self.spin_scale)
-        form3.addRow("Background:", self.chk_transp)
-        form3.addRow("Window:", self.chk_aot)
-        layout.addWidget(grp_ui)
+        
 
         # ── Sound Events (enhanced) ───────────────────────────────────────────
         grp_snd = QGroupBox("🔔 Sound Events")

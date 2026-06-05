@@ -24,8 +24,8 @@ def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
 PRIORITY_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
 
 # Break accent colors
-SHORT_BREAK_COLOR = "#89b4fa"   # blue
-LONG_BREAK_COLOR  = "#a6e3a1"   # green
+def SHORT_BREAK_COLOR() -> str: return Theme.color("accent")
+def LONG_BREAK_COLOR()  -> str: return Theme.color("green")
 
 
 PRESETS = [
@@ -132,7 +132,7 @@ class SlotRowWidget(QWidget):
             lbl = QLabel(f"Short Break  ·  {slot['duration']}m")
             lbl.setStyleSheet(
                 f"font-size:12px;font-weight:bold;"
-                f"color:{SHORT_BREAK_COLOR};background:transparent;"
+                f"color:{SHORT_BREAK_COLOR()};background:transparent;"
             )
             info.addWidget(lbl)
 
@@ -140,7 +140,7 @@ class SlotRowWidget(QWidget):
             lbl = QLabel(f"Long Break  ·  {slot['duration']}m")
             lbl.setStyleSheet(
                 f"font-size:12px;font-weight:bold;"
-                f"color:{LONG_BREAK_COLOR};background:transparent;"
+                f"color:{LONG_BREAK_COLOR()};background:transparent;"
             )
             info.addWidget(lbl)
 
@@ -192,8 +192,8 @@ class SlotOrderDialog(QDialog):
         
         lbl_hint = QLabel(
             "🔥 Work  ·  "
-            f"<span style='color:{SHORT_BREAK_COLOR}'>☕ Short break</span>  ·  "
-            f"<span style='color:{LONG_BREAK_COLOR}'>🌿 Long break</span>  ·  "
+            f"<span style='color:{SHORT_BREAK_COLOR()}'>☕ Short break</span>  ·  "
+            f"<span style='color:{LONG_BREAK_COLOR()}'>🌿 Long break</span>  ·  "
             "Use ▲▼ buttons to reorder"
         )
         lbl_hint.setObjectName("hint"); lbl_hint.setAlignment(Qt.AlignCenter)
@@ -226,7 +226,7 @@ class SlotOrderDialog(QDialog):
         self.lw.setSpacing(2)
         self.lw.setStyleSheet(f"""
             QListWidget{{background:{Theme.color('bg_mantle')};border:1px solid {Theme.color('border')};border-radius:8px;outline:none;}}
-            QListWidget::item{{background:{Theme.color('bg_base')};border-radius:6px;margin:2px 4px;}}
+            QListWidget::item{{background:{Theme.color('bg_base')};border-radius:6px;margin:2px 4px;min-height:32px;}}
             QListWidget::item:selected{{background:{Theme.color('bg_card_alt')};border:1px solid {Theme.color('accent')};}}
             QListWidget::item:hover{{background:{Theme.color('bg_row_hover')};}}
         """)
@@ -493,8 +493,8 @@ class SlotOrderDialog(QDialog):
         bm = sum(s["duration"] for s in short) + sum(s["duration"] for s in lng)
         self.lbl_sum.setText(
             f"📊 {len(work)} work  ·  "
-            f"<span style='color:{SHORT_BREAK_COLOR}'>☕ {len(short)} short</span>  ·  "
-            f"<span style='color:{LONG_BREAK_COLOR}'>🌿 {len(lng)} long</span>  ·  "
+            f"<span style='color:{SHORT_BREAK_COLOR()}'>☕ {len(short)} short</span>  ·  "
+            f"<span style='color:{LONG_BREAK_COLOR()}'>🌿 {len(lng)} long</span>  ·  "
             f"⏱ Work: {fmt(wm)}  ·  🕐 Total: {fmt(wm+bm)}"
             + (f"  ·  🚫 {len(skip)} skipped" if skip else "")
         )

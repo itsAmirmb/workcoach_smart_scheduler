@@ -528,7 +528,7 @@ class Theme:
         background:{p['bg_mantle']}; border:1px solid {p['border']};
         border-radius:8px; outline:none;
     }}
-    QListWidget::item {{ color:{p['text']}; padding:4px; }}
+    QListWidget::item {{ color:{p['text']}; }}
     QListWidget::item:selected {{
         background:{p['bg_surface1']}; color:{p['text']};
     }}
