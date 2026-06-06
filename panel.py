@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
     QAbstractScrollArea, QSplitter, QSizePolicy 
 )
 from PyQt5.QtCore import Qt, QDateTime, QTimer
-from PyQt5.QtGui import QFont, QColor
+from PyQt5.QtGui import QFont, QColor, QPixmap
 from db_manager import DatabaseManager
 from smart_scheduler import SmartScheduler
 from theme import Theme
@@ -50,30 +50,100 @@ class ManagementPanel(QMainWindow):
         self.widget_ref = widget_ref
         self._group_widgets: list = []
         self._selected_ids: set = set()   # id تسک‌های انتخاب‌شده
+        self._drag_pos = None             # برای drag کردن پنجره
 
+        # پنجره بدون title bar سیستم‌عامل
         self.setWindowTitle("WorkCoach — Management Panel")
-        self.setMinimumSize(920, 640)
-        self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
+        self.setMinimumSize(900, 600)
 
+        # ── Central widget با title bar سفارشی ──────────────────────────────
+        central = QWidget()
+        root_layout = QVBoxLayout(central)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # Title bar
+        root_layout.addWidget(self._build_title_bar())
+
+        # محتوای اصلی (tabs)
         tabs = QTabWidget()
         tabs.addTab(self._build_tasks_tab(),    "📋 Tasks")
         tabs.addTab(self._build_stats_tab(),    "📊 Stats")
         tabs.addTab(self._build_settings_tab(), "⚙️ Settings")
-        self.setCentralWidget(tabs)
+        root_layout.addWidget(tabs)
+
+        self.setCentralWidget(central)
         self._apply_style()
-        # اندازه اولیه دلخواه (مثلاً 1100×750)
         self.resize(920, 640)
 
-        # حداقل اندازه دلخواه (اختیاری، از کوچک شدن بیش از حد جلوگیری می‌کند)
-        self.setMinimumSize(900, 600)
+    def _build_title_bar(self) -> QWidget:
+        """Title bar سفارشی با رنگ تم."""
+        bar = QWidget()
+        bar.setObjectName("custom_title_bar")
+        bar.setFixedHeight(36)
 
-        # حداکثر اندازه بدون محدودیت (کاربر می‌تواند هر قدر بزرگ کند)
-        # self.setMaximumSize(1020, 700)
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(12, 0, 8, 0)
+        layout.setSpacing(8)
 
-        
-        # در انتهای __init__
-        # self.show()  # یا self.adjustSize()
-        # self.setFixedSize(self.sizeHint())
+        lbl_icon = QLabel()
+        pixmap = QPixmap("1.ico")
+        pixmap = QPixmap("1.ico").scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        lbl_icon.setPixmap(pixmap)  
+        lbl_icon.setStyleSheet("font-size:16px; background:transparent;")
+        lbl_title = QLabel("WorkCoach — Management Panel")
+        lbl_title.setObjectName("title_bar_label")
+
+        layout.addWidget(lbl_icon)
+        layout.addWidget(lbl_title)
+        layout.addStretch()
+
+        # دکمه‌های کنترل
+        btn_min   = QPushButton("─")
+        btn_max   = QPushButton("□")
+        btn_close = QPushButton("✕")
+
+        for btn in (btn_min, btn_max, btn_close):
+            btn.setFixedSize(32, 28)
+            btn.setObjectName("title_btn")
+            btn.setCursor(Qt.PointingHandCursor)
+
+        btn_close.setObjectName("title_btn_close")
+
+        btn_min.clicked.connect(self.showMinimized)
+        btn_max.clicked.connect(self._toggle_maximize)
+        btn_close.clicked.connect(self.close)
+
+        layout.addWidget(btn_min)
+        layout.addWidget(btn_max)
+        layout.addWidget(btn_close)
+
+        self._title_bar = bar
+        return bar
+
+    def _toggle_maximize(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    # ── Drag برای جابجایی پنجره ───────────────────────────────────────────────
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            # فقط وقتی روی title bar کلیک شده
+            if hasattr(self, '_title_bar') and self._title_bar.geometry().contains(event.pos()):
+                self._drag_pos = event.globalPos() - self.frameGeometry().topLeft()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_pos is not None and event.buttons() == Qt.LeftButton:
+            self.move(event.globalPos() - self._drag_pos)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_pos = None
+        super().mouseReleaseEvent(event)
 
     # ── Tasks Tab ─────────────────────────────────────────────────────────────
 
@@ -1283,4 +1353,3 @@ class ManagementPanel(QMainWindow):
                 background-color: {p('accent')}; border-radius: 3px;
             }}
         """)
-

@@ -311,6 +311,26 @@ class Theme:
         background:{p['bg_base']}; color:{p['text']};
         font-family:'Segoe UI'; font-size:13px;
     }}
+    QWidget#custom_title_bar {{
+        background:{p['bg_mantle']}; border-bottom:1px solid {p['border']};
+    }}
+    QLabel#title_bar_label {{
+        color:{p['text']}; font-size:13px; font-weight:bold; background:transparent;
+    }}
+    QPushButton#title_btn {{
+        background:transparent; color:{p['text_sub']};
+        border:none; border-radius:4px; font-size:13px;
+    }}
+    QPushButton#title_btn:hover {{
+        background:{p['bg_surface0']}; color:{p['text']};
+    }}
+    QPushButton#title_btn_close {{
+        background:transparent; color:{p['text_sub']};
+        border:none; border-radius:4px; font-size:13px;
+    }}
+    QPushButton#title_btn_close:hover {{
+        background:{p['red']}; color:#ffffff;
+    }}
     QTabWidget::pane   {{ border:1px solid {p['border']}; border-radius:6px; }}
     QTabBar::tab       {{
         background:{p['bg_surface0']}; color:{p['text_sub']};
