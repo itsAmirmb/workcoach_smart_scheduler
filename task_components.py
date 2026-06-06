@@ -195,9 +195,9 @@ class CategoryGroupWidget(QWidget):
 
     def _build(self):
         main = QVBoxLayout(self); main.setContentsMargins(0,0,0,6); main.setSpacing(0)
-
+    
         # Header
-        self.header = QFrame(); self.header.setObjectName("group_header")
+        self.header = QFrame(self); self.header.setObjectName("group_header")
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.setStyleSheet(
             f"QFrame#group_header{{background:{Theme.color('bg_card_alt')};border-radius:10px;"
@@ -265,14 +265,16 @@ class CategoryGroupWidget(QWidget):
             btn.setObjectName("group_btn_danger" if icon=="🗑️" else "group_btn")
             btn.setToolTip(tip); btn.clicked.connect(slot); h.addWidget(btn)
 
+        # در فایل task_components.py متد _build از کلاس CategoryGroupWidget
+        
         main.addWidget(self.header)
 
         # Content
-        self.content = QWidget()
+        self.content = QWidget(self) # 👈 تغییر ۱: پاس دادن self به عنوان والد
         self.content.setStyleSheet("background:transparent;")
         cl = QVBoxLayout(self.content); cl.setContentsMargins(8,4,0,0); cl.setSpacing(3)
         for task in self.tasks:
-            row = TaskRowWidget(task, self.panel, group=self)  # ارجاع به گروه
+            row = TaskRowWidget(task, self.panel, group=self)
             self._task_rows.append(row)
             cl.addWidget(row)
 
@@ -281,8 +283,8 @@ class CategoryGroupWidget(QWidget):
         btn_add.clicked.connect(lambda: self.panel._open_add_dialog(preset_category=self.category))
         cl.addWidget(btn_add)
 
-        self.content.setVisible(self._expanded)
-        main.addWidget(self.content)
+        main.addWidget(self.content) # 👈 تغییر ۲: اول ویجت را به Layout اضافه کنید
+        self.content.setVisible(self._expanded) # 👈 تغییر ۳: سپس وضعیت نمایش را تنظیم کنید
         self.header.mousePressEvent = lambda e: self._toggle()
 
     def _toggle(self):

@@ -336,79 +336,85 @@ class ManagementPanel(QMainWindow):
         self._clear_selection()
 
     def _load_tasks(self):
-        self._group_widgets.clear()
-        while self._groups_layout.count() > 1:
-            item = self._groups_layout.takeAt(0)
-            if item.widget(): item.widget().deleteLater()
+        self.setUpdatesEnabled(False) 
+        
+        try:
+            self._group_widgets.clear()
+            while self._groups_layout.count() > 1:
+                item = self._groups_layout.takeAt(0)
+                if item.widget(): item.widget().deleteLater()
 
-        tasks  = self.db.get_all_tasks()
-        groups: dict = {c: [] for c in self.db.get_categories()}
-        for t in tasks:
-            cat = t.get("category") or "General"
-            groups.setdefault(cat, []).append(t)
-        # بازنشانی انتخاب‌ها (چون تسک‌ها دوباره ساخته شدند)
-        self._selected_ids.clear()
-        self._update_bulk_bar()
-        self.btn_select_all.setChecked(False)
+            tasks  = self.db.get_all_tasks()
+            groups: dict = {c: [] for c in self.db.get_categories()}
+            for t in tasks:
+                cat = t.get("category") or "General"
+                groups.setdefault(cat, []).append(t)
+            # بازنشانی انتخاب‌ها (چون تسک‌ها دوباره ساخته شدند)
+            self._selected_ids.clear()
+            self._update_bulk_bar()
+            self.btn_select_all.setChecked(False)
 
-        def gsort(item):
-            cat, ts = item
-            if not ts:                     # کتگوری خالی
-                return (1, 0, 0, cat)      # مقدار اول = 1 تا در انتها بیاید
-            
-            excluded_count = sum(1 for t in ts if t.get("excluded", False))
-            has_pending = any(t.get("status") != "done" for t in ts)
-            # has_pending = 0 اگر pending دارد، وگرنه 1
-            pending_val = 0 if has_pending else 1
-            return (0, excluded_count, pending_val, cat)   # 0 اول برای غیرخالی
+            def gsort(item):
+                cat, ts = item
+                if not ts:                     # کتگوری خالی
+                    return (1, 0, 0, cat)      # مقدار اول = 1 تا در انتها بیاید
+                
+                excluded_count = sum(1 for t in ts if t.get("excluded", False))
+                has_pending = any(t.get("status") != "done" for t in ts)
+                # has_pending = 0 اگر pending دارد، وگرنه 1
+                pending_val = 0 if has_pending else 1
+                return (0, excluded_count, pending_val, cat)   # 0 اول برای غیرخالی
 
-        for idx, (cat, cat_tasks) in enumerate(sorted(groups.items(), key=gsort)):
-            color        = GROUP_ACCENT_COLORS()[idx % len(GROUP_ACCENT_COLORS())]
-        ###################################
-            def task_sort_key(t):
-                # اولویت اصلی: فعال (excluded=False) جلوتر از غیرفعال (excluded=True)
-                excluded_order = 0 if not t.get("excluded", False) else 1
+            for idx, (cat, cat_tasks) in enumerate(sorted(groups.items(), key=gsort)):
+                color        = GROUP_ACCENT_COLORS()[idx % len(GROUP_ACCENT_COLORS())]
+            ###################################
+                def task_sort_key(t):
+                    # اولویت اصلی: فعال (excluded=False) جلوتر از غیرفعال (excluded=True)
+                    excluded_order = 0 if not t.get("excluded", False) else 1
 
-                # وضعیت: in_progress (0), todo (1), done (2)
-                status_order = {"in_progress": 0, "todo": 1, "done": 2}
-                status_val = status_order.get(t.get("status", "todo"), 1)
+                    # وضعیت: in_progress (0), todo (1), done (2)
+                    status_order = {"in_progress": 0, "todo": 1, "done": 2}
+                    status_val = status_order.get(t.get("status", "todo"), 1)
 
-                return (
-                    excluded_order,
-                    status_val,
-                    -t.get("priority", 2),            # اولویت بالاتر = عدد کوچکتر
-                    -t.get("progress_percent", 0)     # پیشرفت بیشتر = عدد کوچکتر
-                )
-            sorted_tasks = sorted(cat_tasks, key=task_sort_key)
-
-
+                    return (
+                        excluded_order,
+                        status_val,
+                        -t.get("priority", 2),            # اولویت بالاتر = عدد کوچکتر
+                        -t.get("progress_percent", 0)     # پیشرفت بیشتر = عدد کوچکتر
+                    )
+                sorted_tasks = sorted(cat_tasks, key=task_sort_key)
 
 
-        ####################################
-            grp = CategoryGroupWidget(cat, sorted_tasks, self, accent_color=color)
-            self._group_widgets.append(grp)
-            self._groups_layout.insertWidget(self._groups_layout.count()-1, grp)
 
-        total_tasks = len(tasks)
-        done_count = sum(1 for t in tasks if t.get("status") == "done")
-        excluded_count = sum(1 for t in tasks if t.get("excluded", False))
 
-        # تسک‌های فعال (نه done و نه excluded)
-        active_pending = [t for t in tasks if t.get("status") != "done" and not t.get("excluded", False)]
-        pending_count = len(active_pending)
-        remaining_minutes = sum(t.get("estimated_minutes", 0) for t in active_pending)
-        rem_h, rem_m = divmod(remaining_minutes, 60)
+            ####################################
+                grp = CategoryGroupWidget(cat, sorted_tasks, self, accent_color=color)
+                self._group_widgets.append(grp)
+                self._groups_layout.insertWidget(self._groups_layout.count()-1, grp)
 
-        # مجموع زمان تخمینی همه تسک‌ها (بدون فیلتر)
-        total_minutes_all = sum(t.get("estimated_minutes", 0) for t in tasks)
-        total_h, total_m = divmod(total_minutes_all, 60)
+            total_tasks = len(tasks)
+            done_count = sum(1 for t in tasks if t.get("status") == "done")
+            excluded_count = sum(1 for t in tasks if t.get("excluded", False))
 
-        # ساخت متن overview
-        self.lbl_overview.setText(
-            f"📦 {len(groups)} groups  ·  📌 {pending_count} pending ·  🚫 {excluded_count} excluded  ·  ✅ {done_count} done  ·  "
-            f"⏱ {rem_h}h {rem_m}m remaining  ·  🕒 {total_h}h {total_m}m total"
-        )
+            # تسک‌های فعال (نه done و نه excluded)
+            active_pending = [t for t in tasks if t.get("status") != "done" and not t.get("excluded", False)]
+            pending_count = len(active_pending)
+            remaining_minutes = sum(t.get("estimated_minutes", 0) for t in active_pending)
+            rem_h, rem_m = divmod(remaining_minutes, 60)
 
+            # مجموع زمان تخمینی همه تسک‌ها (بدون فیلتر)
+            total_minutes_all = sum(t.get("estimated_minutes", 0) for t in tasks)
+            total_h, total_m = divmod(total_minutes_all, 60)
+
+            # ساخت متن overview
+            self.lbl_overview.setText(
+                f"📦 {len(groups)} groups  ·  📌 {pending_count} pending ·  🚫 {excluded_count} excluded  ·  ✅ {done_count} done  ·  "
+                f"⏱ {rem_h}h {rem_m}m remaining  ·  🕒 {total_h}h {total_m}m total"
+            )
+        finally:
+            # ۲. فعال‌سازی مجدد رندر رابط کاربری در بلوک finally 
+            # این کار باعث می‌شود حتی در صورت بروز خطای احتمالی، UI قفل باقی نماند
+            self.setUpdatesEnabled(True)
     # ── Task actions ──────────────────────────────────────────────────────────
 
     def _open_add_dialog(self, preset_category:str=""):
