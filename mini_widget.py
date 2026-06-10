@@ -235,6 +235,7 @@ class MiniWidget(QWidget):
         self._apply_style()
 
     def _apply_style(self):
+        # ── پس‌زمینه و دکمه pause ──
         self.setStyleSheet(f"""
             QPushButton#mini_ctrl {{
                 background: {Theme.color('bg_surface0')};
@@ -242,6 +243,45 @@ class MiniWidget(QWidget):
                 border: none; border-radius: 14px; font-size: 14px;
             }}
         """)
+
+        # ── نوار پیشرفت ──
+        self.slot_progress_bar.setStyleSheet(f"""
+            QProgressBar {{ background: {Theme.color('bg_surface0')}; border-radius: 2px; }}
+            QProgressBar::chunk {{ background: {Theme.color('accent')}; border-radius: 2px; }}
+        """)
+
+        # ── تولتیپ سفارشی (بعد از _setup_ui ساخته می‌شود) ──
+        if hasattr(self, '_custom_tooltip'):
+            self._custom_tooltip.setStyleSheet(f"""
+                QLabel {{
+                    background-color: {Theme.color('bg_base')};
+                    color: {Theme.color('text')};
+                    border: 1px solid {Theme.color('border_focus')};
+                    border-radius: 6px; font-family: 'Segoe UI';
+                    font-size: 8pt; padding: 5px 8px;
+                }}
+            """)
+
+        # ── رنگ تایمر (فقط اگر _sync بلافاصله صدا نمیشه) ──
+        self.lbl_timer.setStyleSheet(f"color: {Theme.color('text')}; background: transparent;")
+
+        # ── دکمه expand ──
+        if hasattr(self, 'expand_btn'):
+            self.expand_btn.btn.setStyleSheet(f"""
+                QPushButton#mini_expand_slide {{
+                    background: {Theme.color('bg_base')};
+                    color: {Theme.color('accent')};
+                    border: 1px solid {Theme.color('border_focus')};
+                    border-radius: 12px; font-size: 14px;
+                }}
+                QPushButton#mini_expand_slide:hover {{
+                    background: {Theme.color('bg_surface0')};
+                    color: {Theme.color('text')};
+                }}
+            """)
+
+        # ── بازکشی کامل ──
+        self.update()
     def _apply_scale(self):
         cfg = self._pw.db.get_config()
         scale = cfg.get("ui_scale", 1.0)

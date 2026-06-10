@@ -1258,7 +1258,9 @@ class ManagementPanel(QMainWindow):
             self.widget_ref.update()
             mini = getattr(self.widget_ref, '_mini', None)
             if mini:
-                mini._apply_scale()
+                mini._apply_style()   # ← رنگ‌های تم (tooltip، progressbar، ...)
+                mini._apply_scale()   # ← اندازه‌ها (که expand_btn را هم آپدیت می‌کند)
+                mini._sync()          # ← رنگ lbl_timer بر اساس state جاری
                 mini.update()
 
     #...................................................
