@@ -5,6 +5,12 @@ Plays sounds using only built-in Windows winsound.
 - Supports system sounds and .wav files.
 - Can STOP any playing .wav instantly.
 - MP3/OGG not supported → shows warning to convert to .wav.
+
+Sound value formats stored in config:
+  "builtin:<filename>"  → built-in wav, path resolved at runtime via get_sounds_dir()
+  "system:<name>"       → Windows system sound
+  "file:<abs_path>"     → user-picked custom wav (absolute path, user's responsibility)
+  "mute"                → silent
 """
 
 from __future__ import annotations
@@ -34,16 +40,43 @@ BUILTIN_WAV_NAMES = {
     "session_complete": "session_complete.wav",
 }
 
+
+def resolve_sound_value(value: str) -> str:
+    """
+    مقدار config رو به یه مسیر/sound قابل پخش تبدیل می‌کنه.
+
+    "builtin:<fname>"  → "file:<abs_path>"  (resolve در runtime)
+    "file:<abs_path>"  → بدون تغییر (مسیر absolute کاربر)
+    "system:..."       → بدون تغییر
+    "mute" / خالی      → "mute"
+
+    این تابع تنها جایی‌ه که builtin: resolve می‌شه —
+    یعنی مسیر absolute هرگز در config ذخیره نمی‌شه.
+    """
+    if not value:
+        return "mute"
+    if value.startswith("builtin:"):
+        fname    = value[len("builtin:"):]
+        abs_path = get_sounds_dir() / fname
+        if abs_path.exists():
+            return f"file:{abs_path}"
+        # فایل built-in پیدا نشد → fallback به system sound متناظر
+        for event_key, bname in BUILTIN_WAV_NAMES.items():
+            if bname == fname:
+                return DEFAULT_SYSTEM_FALLBACKS.get(event_key, "system:asterisk")
+        return "system:asterisk"
+    return value
+
+
 def get_builtin_sound(event_key: str) -> str:
     """
-    مسیر فایل wav built-in رو برمی‌گردونه.
-    اگه فایل وجود نداشت، system sound رو fallback می‌ده.
+    مقدار config-safe برای یه رویداد built-in برمی‌گردونه.
+    اگه فایل وجود داشت → "builtin:<fname>"، وگرنه system fallback.
     """
-    path = get_sounds_dir() / BUILTIN_WAV_NAMES.get(event_key, "")
-    if path.exists():
-        return f"file:{path}"
-    return DEFAULT_SOUNDS.get(event_key, "mute")
-
+    fname = BUILTIN_WAV_NAMES.get(event_key, "")
+    if fname and (get_sounds_dir() / fname).exists():
+        return f"builtin:{fname}"
+    return DEFAULT_SYSTEM_FALLBACKS.get(event_key, "mute")
 
 
 try:
@@ -75,20 +108,21 @@ SYSTEM_SOUND_LABELS = {
     "mute":               "🔇 Mute",
 }
 
-# جدید — dynamic بر اساس وجود فایل:
+# fallback های system sound به ازای هر event (وقتی فایل built-in پیدا نشد)
+DEFAULT_SYSTEM_FALLBACKS = {
+    "session_start":    "system:asterisk",
+    "short_break":      "system:exclamation",
+    "long_break":       "system:question",
+    "confirm_screen":   "system:critical",
+    "task_start":       "system:asterisk",
+    "session_complete": "system:default",
+}
+
 def _get_default_sounds() -> dict:
+    """مقادیر پیش‌فرض config-safe (builtin: اگه فایل وجود داشت)"""
     result = {}
-    fallbacks = {
-        "session_start":    "system:asterisk",
-        "short_break":      "system:exclamation",
-        "long_break":       "system:question",
-        "confirm_screen":   "system:critical",
-        "task_start":       "system:asterisk",
-        "session_complete": "system:default",
-    }
-    for key, fallback in fallbacks.items():
-        wav = get_sounds_dir() / BUILTIN_WAV_NAMES.get(key, "")
-        result[key] = f"file:{wav}" if wav.exists() else fallback
+    for key in DEFAULT_SYSTEM_FALLBACKS:
+        result[key] = get_builtin_sound(key)
     return result
 
 DEFAULT_SOUNDS = _get_default_sounds()
@@ -112,16 +146,15 @@ class SoundManager:
         """Play sound for event (non‑blocking). Stops any previous sound."""
         if not self._global_enabled():
             return
-        sound = self._get_sound(event)
-        self.stop_all()   # توقف صدای قبلی و آلارم
+        sound = resolve_sound_value(self._get_sound(event))
+        self.stop_all()
         threading.Thread(target=self._play_once, args=(sound,), daemon=True).start()
 
     def stop_all(self):
         """Stop any playing .wav and alarm."""
         self._stop_flag.set()
-        # توقف مستقیم winsound (برای WAV)
         try:
-            winsound.PlaySound(None, 0)  # توقف هر صدای در حال پخش
+            winsound.PlaySound(None, 0)
         except:
             pass
         self.stop_alarm()
@@ -148,13 +181,14 @@ class SoundManager:
 
     def test_sound(self, sound_value: str) -> bool:
         """Test a sound — non-blocking, stops previous instantly."""
-        if not sound_value or sound_value == "mute":
+        resolved = resolve_sound_value(sound_value)
+        if not resolved or resolved == "mute":
             if QT_AVAILABLE:
                 QMessageBox.information(None, "Test", "No sound selected or mute.")
             return False
         self.stop_all()
         try:
-            self._play_once(sound_value)   # بدون blocking
+            self._play_once(resolved)
             return True
         except Exception as e:
             if QT_AVAILABLE:
@@ -170,6 +204,8 @@ class SoundManager:
         اسم فایل = اسم استاندارد رویداد (session_start.wav و غیره).
         اگه فایل تکراری بود شماره می‌گذاره.
         Returns: (file_value, display_name)
+        NOTE: صداهای custom کاربر با "file:" ذخیره می‌شن (absolute) چون
+              خارج از پوشه sounds داخلی هستن و کاربر مسئول نگه‌داشتشونه.
         """
         src = Path(src_path)
         if src.suffix.lower() != ".wav":
@@ -198,6 +234,7 @@ class SoundManager:
     # ──────────────────────────────────────────────────────────────────────────
 
     def _play_once(self, sound: str, blocking: bool = False):
+        """sound باید قبلاً resolve شده باشه (بدون builtin:)"""
         if not sound or sound == "mute":
             return
         if sound.startswith("system:"):
@@ -229,8 +266,6 @@ class SoundManager:
                 f"Only .wav files supported. '{p.suffix}' is not allowed.\n"
                 "Please convert your audio to .wav format."
             )
-
-        # همیشه SND_ASYNC — هیچ‌وقت UI رو block نمی‌کنه
         self._stop_flag.clear()
         winsound.PlaySound(str(p), winsound.SND_FILENAME | winsound.SND_NODEFAULT | winsound.SND_ASYNC)
 
@@ -239,17 +274,15 @@ class SoundManager:
     # ──────────────────────────────────────────────────────────────────────────
 
     def _alarm_loop(self, cfg: dict, on_tick: Callable | None):
-        wait = cfg.get("wait_before_alarm", 15)
+        wait  = cfg.get("wait_before_alarm", 15)
         delay = cfg.get("alarm_loop_delay", 2)
-        sound = self._get_sound("confirm_screen")
+        sound = resolve_sound_value(self._get_sound("confirm_screen"))
         elapsed = 0
-        # سکوت اولیه
         while elapsed < wait and not self._alarm_stop.is_set():
             time.sleep(1)
             elapsed += 1
             if on_tick:
                 on_tick(elapsed)
-        # آلارم تکراری
         while not self._alarm_stop.is_set():
             self._play_once(sound)
             for _ in range(max(1, delay)):
@@ -273,4 +306,5 @@ class SoundManager:
         return self._cfg().get("sound_enabled", True)
 
     def _get_sound(self, event: str) -> str:
+        """مقدار خام config رو برمی‌گردونه (هنوز resolve نشده)"""
         return self._cfg().get(f"sound_{event}", DEFAULT_SOUNDS.get(event, "mute"))

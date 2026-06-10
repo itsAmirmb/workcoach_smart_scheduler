@@ -19,15 +19,25 @@ from panel                import ManagementPanel
 from theme import Theme
 
 
+import sys
+import os
+from PyQt5.QtGui import QIcon
+
 def app_icon() -> QIcon:
-    """Load 1.ico from the app directory. Used everywhere an icon is needed."""
-    import os
-    # هم برای اجرای مستقیم پایتون، هم برای PyInstaller (frozen)
-    if getattr(sys, "frozen", False):
-        base = os.path.dirname(sys.executable)
+    if getattr(sys, 'frozen', False):
+        # برنامه فریز شده (exe در حال اجراست)
+        # اگر حالت One File بود، از _MEIPASS استفاده کن
+        if hasattr(sys, '_MEIPASS'):
+            base_path = sys._MEIPASS
+        else:
+            # در حالت One Directory، فایل exe در کنار پوشه _internal است.
+            # فایل 1.ico باید در همان پوشه exe قرار گیرد.
+            base_path = os.path.dirname(sys.executable)
     else:
-        base = os.path.dirname(os.path.abspath(__file__))
-    ico_path = os.path.join(base, "1.ico")
+        # حالت عادی (اسکریپت پایتون)
+        base_path = os.path.dirname(os.path.abspath(__file__))
+    
+    ico_path = os.path.join(base_path, '1.ico')
     return QIcon(ico_path)
 
 

@@ -30,7 +30,9 @@ DEFAULT_CONFIG = {
     "ui_scale":             1.0,
     "widget_always_on_top": True,
     "widget_transparent_bg": True,
-    # Sound events (value: "system:asterisk" | "file:C:/path.wav" | "mute")
+    # Sound events (value: "builtin:<fname>" | "system:asterisk" | "file:C:/path.wav" | "mute")
+    # NOTE: "builtin:" prefix means a built-in wav whose path is resolved at runtime
+    #       via get_sounds_dir() — stays valid even after exe is moved/reinstalled.
     "sound_session_start":    "system:asterisk",
     "sound_short_break":      "system:exclamation",
     "sound_long_break":       "system:question",
@@ -83,8 +85,15 @@ class DatabaseManager:
 
     def _apply_builtin_sounds(self):
         """
-        اگه فایل wav built-in وجود داشت و در config هنوز system sound ذخیره‌ست،
-        مقدار رو به wav آپدیت می‌کنه — بدون نیاز به save دستی کاربر.
+        اگه فایل wav built-in وجود داشت، مقدار config رو به "builtin:<filename>"
+        آپدیت می‌کنه — نه مسیر absolute.
+        این باعث می‌شه بعد از جابه‌جایی exe هم صدا درست پیدا بشه.
+
+        قوانین:
+        - اگه مقدار فعلی "builtin:" باشه → بدون تغییر (قبلاً ست شده)
+        - اگه مقدار فعلی "system:..." یا خالی باشه → آپدیت به builtin
+        - اگه مقدار فعلی "file:..." باشه → کاربر صدای custom انتخاب کرده، دست نزن
+        - اگه مقدار فعلی "mute" باشه → دست نزن (کاربر خاموشش کرده)
         """
         try:
             from sound_manager import get_sounds_dir, BUILTIN_WAV_NAMES
@@ -99,9 +108,11 @@ class DatabaseManager:
             cfg_key   = f"sound_{event_key}"
             cur_value = cfg.get(cfg_key, "")
 
-            # فقط اگه فایل وجود داره و مقدار فعلی system sound یا خالیه
-            if wav_path.exists() and not cur_value.startswith("file:"):
-                cfg[cfg_key] = f"file:{wav_path}"
+            # فایل built-in وجود داره و کاربر صدای custom یا mute انتخاب نکرده
+            if wav_path.exists() and not cur_value.startswith("file:") \
+                                  and cur_value != "mute" \
+                                  and not cur_value.startswith("builtin:"):
+                cfg[cfg_key] = f"builtin:{fname}"
                 updated = True
 
         if updated:
