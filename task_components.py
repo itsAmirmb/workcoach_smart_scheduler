@@ -80,16 +80,32 @@ class TaskRowWidget(QFrame):
         status_icon, _ = STATUS_MAP.get(task.get("status","todo"), ("⏳","text_muted"))
         lbl_s = QLabel(status_icon); lbl_s.setFixedWidth(20); row1.addWidget(lbl_s)
 
-        # ── Order badge (شماره ترتیب در کتگوری) ──────────────────────────────
-        order_val = task.get("order")
-        if order_val is not None:
-            lbl_order = QLabel(f"#{order_val}")
-            lbl_order.setStyleSheet(
-                f"font-size:10px;font-weight:bold;color:{Theme.color('text_sub')};"
-                f"background:{Theme.color('bg_surface0')};border-radius:4px;padding:1px 5px;min-width:20px;"
-            )
-            lbl_order.setToolTip("Order in category (drag rows to reorder)")
-            row1.addWidget(lbl_order)
+        # ── Order badge — inline editable ────────────────────────────────────
+        # کلیک روی عدد → edit mode  |  Enter یا focus-out → ذخیره و reorder
+        order_val = task.get("order", 1)
+        self._order_edit = QLineEdit(str(order_val))
+        self._order_edit.setFixedWidth(32)
+        self._order_edit.setAlignment(Qt.AlignCenter)
+        self._order_edit.setToolTip(
+            "Order in category — type a number and press Enter to reorder.\n"
+            "Lower = earlier (prerequisite). Same number = swap positions."
+        )
+        self._order_edit.setStyleSheet(
+            f"QLineEdit {{"
+            f"  font-size:11px; font-weight:bold;"
+            f"  color:{Theme.color('accent')};"
+            f"  background:{Theme.color('bg_surface0')};"
+            f"  border:1px solid {Theme.color('border')};"
+            f"  border-radius:4px; padding:1px 4px;"
+            f"}}"
+            f"QLineEdit:focus {{"
+            f"  border:1px solid {Theme.color('accent')};"
+            f"  background:{Theme.color('bg_surface1')};"
+            f"}}"
+        )
+        self._order_edit.returnPressed.connect(self._commit_order)
+        self._order_edit.installEventFilter(self)
+        row1.addWidget(self._order_edit)
 
         lbl_title = QLabel(task["title"])
         if is_done:
@@ -183,6 +199,48 @@ class TaskRowWidget(QFrame):
         btn_del = _btn("🗑️","Delete"); btn_del.clicked.connect(lambda: self.panel._delete_task(tid))
         btn_col.addWidget(btn_del)
         layout.addLayout(btn_col)
+
+    def eventFilter(self, obj, event):
+        from PyQt5.QtCore import QEvent
+        if obj is self._order_edit and event.type() == QEvent.FocusOut:
+            self._commit_order()
+        return super().eventFilter(obj, event)
+
+    def _commit_order(self):
+        """عدد وارد‌شده رو validate و ذخیره می‌کنه، بعد کل کتگوری reorder می‌شه."""
+        text = self._order_edit.text().strip()
+        try:
+            new_order = max(1, int(text))
+        except ValueError:
+            # عدد نبود — برگردون به مقدار قبلی
+            self._order_edit.setText(str(self.task.get("order", 1)))
+            return
+
+        current_order = self.task.get("order", 1)
+        if new_order == current_order:
+            return
+
+        db  = self.panel.db
+        cat = self.task.get("category", "General")
+
+        # همه تسک‌های این کتگوری به ترتیب order فعلی
+        cat_tasks = sorted(
+            [t for t in db.get_all_tasks() if t.get("category", "General") == cat],
+            key=lambda t: t.get("order", 9999)
+        )
+        ids = [t["id"] for t in cat_tasks]
+
+        # خودم رو از لیست بردار و در جای جدید بذار
+        my_id = self.task["id"]
+        if my_id in ids:
+            ids.remove(my_id)
+
+        # clamp: نمی‌تونه از تعداد تسک‌ها بیشتر بشه
+        insert_pos = min(new_order - 1, len(ids))
+        ids.insert(insert_pos, my_id)
+
+        db.reorder_tasks_in_category(cat, ids)
+        self.panel._load_tasks()
 
     def _move_order(self, direction: int):
         """direction: -1 = move up (earlier), +1 = move down (later)"""
