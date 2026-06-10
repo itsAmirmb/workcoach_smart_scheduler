@@ -387,7 +387,20 @@ class Theme:
     QTableWidget::item:selected {{
         background:{p['bg_surface1']}; color:{p['text']};
     }}
+    QCheckBox#task_select_chk::indicator {{
+        width:14px; height:14px; border-radius:4px;
+        border:1px solid {p['border_focus']};
+        background:{p['bg_surface0']};
+    }}
     QCheckBox#task_select_chk::indicator:checked {{
+        background:{p['accent']}; border-color:{p['accent']};
+    }}
+    QCheckBox#group_checkbox::indicator {{
+        width:14px; height:14px; border-radius:4px;
+        border:1px solid {p['border_focus']};
+        background:{p['bg_surface0']};
+    }}
+    QCheckBox#group_checkbox::indicator:checked {{
         background:{p['accent']}; border-color:{p['accent']};
     }}
     QCheckBox {{ color:{p['text']}; }}

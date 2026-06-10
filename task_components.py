@@ -217,15 +217,15 @@ class CategoryGroupWidget(QWidget):
         self.chk_group.setObjectName("group_checkbox")
         self.chk_group.setFixedSize(18, 18)
         self.chk_group.setStyleSheet(f"""
-                QCheckBox::indicator {{
-                    width: 16px; height: 16px; border-radius: 4px;
-                    border: 1px solid {self.accent_color};
-                    background: {Theme.color('bg_base')};
-                }}
-                QCheckBox::indicator:checked {{
-                    background: {self.accent_color};
-                }}
-            """)
+            QCheckBox::indicator {{
+                width:14px; height:14px; border-radius:4px;
+                border:1px solid {self.accent_color};
+                background:{Theme.color('bg_surface0')};
+            }}
+            QCheckBox::indicator:checked {{
+                background:{self.accent_color}; border-color:{self.accent_color};
+            }}
+        """)
         self.chk_group.stateChanged.connect(self._on_group_select)
         h.addWidget(self.chk_group)
 
