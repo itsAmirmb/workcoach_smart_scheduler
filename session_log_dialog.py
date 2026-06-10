@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
 from event_logger  import EventLogger, PAUSE_REASON_LABELS
 from report_engine import ReportEngine, SessionReport, SessionSummary
 from theme import Theme
+from base_dialog import BaseDialog
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Style
@@ -92,16 +93,14 @@ def _card_widget(kv_pairs: list[tuple[str, str, str]]) -> QFrame:
 # Main Dialog
 # ─────────────────────────────────────────────────────────────────────────────
 
-class SessionLogDialog(QDialog):
+class SessionLogDialog(BaseDialog):
 
     def __init__(self, logger: EventLogger, db=None, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, title="Session Logs & Analytics", icon="📊", show_minimize=True)
         self.logger = logger
         self.engine = ReportEngine(logger, db=db)
 
-        self.setWindowTitle("📊 Session Logs & Analytics")
         self.setMinimumSize(960, 640)
-        self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint)
         self.setStyleSheet(Theme.get("log"))
         self._build()
         self._load_list()
@@ -109,7 +108,7 @@ class SessionLogDialog(QDialog):
     # ── Shell ─────────────────────────────────────────────────────────────────
 
     def _build(self):
-        main = QVBoxLayout(self)
+        main = self.content_layout
         main.setContentsMargins(20, 16, 20, 16); main.setSpacing(12)
 
         title = QLabel("📊 Session Logs & Analytics")

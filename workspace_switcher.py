@@ -18,6 +18,7 @@ from PyQt5.QtGui import QFont, QColor, QPainter, QPainterPath
 
 from workspace_manager import WorkspaceManager
 from theme import Theme
+from base_dialog import BaseDialog
 
 
 
@@ -147,7 +148,7 @@ class WorkspaceCard(QFrame):
             self.clicked.emit(self.ws_id)
 
 
-class WorkspaceSwitcher(QDialog):
+class WorkspaceSwitcher(BaseDialog):
     """
     Full workspace switcher dialog.
     Emits workspace_switched(ws_id) when user switches.
@@ -156,17 +157,15 @@ class WorkspaceSwitcher(QDialog):
     workspace_switched = pyqtSignal(str)
 
     def __init__(self, wm: WorkspaceManager, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, title="Workspaces", icon="🖥️")
         self.wm = wm
-        self.setWindowTitle("🖥️ Workspaces")
         self.setMinimumSize(700, 440)
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self.setStyleSheet(Theme.get("switcher"))
         self._build()
         self._load()
 
     def _build(self):
-        main = QVBoxLayout(self)
+        main = self.content_layout
         main.setContentsMargins(24, 20, 24, 20)
         main.setSpacing(14)
 
@@ -277,24 +276,25 @@ class WorkspaceSwitcher(QDialog):
             self._load()
 
 
-class WorkspaceEditDialog(QDialog):
+class WorkspaceEditDialog(BaseDialog):
     """Create or edit a workspace."""
 
     def __init__(self, wm: WorkspaceManager, ws_id: str = None, parent=None):
-        super().__init__(parent)
+        _is_edit = ws_id is not None
+        super().__init__(parent,
+                         title="Edit Workspace" if _is_edit else "New Workspace",
+                         icon="✏️" if _is_edit else "➕")
         self.wm    = wm
         self.ws_id = ws_id
         self.info  = wm.get_workspace_info(ws_id) if ws_id else None
-        self.setWindowTitle("Edit Workspace" if ws_id else "New Workspace")
         self.setMinimumWidth(420)
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self.setStyleSheet(Theme.get("msg"))
         self._build()
         if self.info:
             self._populate()
 
     def _build(self):
-        main = QVBoxLayout(self)
+        main = self.content_layout
         main.setContentsMargins(24, 20, 24, 20)
         main.setSpacing(12)
 

@@ -19,32 +19,31 @@ from PyQt5.QtGui import QFont
 from db_manager import DatabaseManager
 from smart_scheduler import SmartScheduler, UserProfile, ScheduleResult
 from theme import Theme
+from base_dialog import BaseDialog
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Planner Setup Dialog
 # ══════════════════════════════════════════════════════════════════════════════
 
-class PlannerSetupDialog(QDialog):
+class PlannerSetupDialog(BaseDialog):
     """
     Collects user work preferences.
     Shown on first run and accessible from Settings.
     """
 
     def __init__(self, db: DatabaseManager, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, title="Work Preferences Setup", icon="⚙️")
         self.db        = db
         self.scheduler = SmartScheduler(db)
         self.profile   = self.scheduler.get_profile()
 
-        self.setWindowTitle("⚙️ Work Preferences Setup")
         self.setMinimumSize(540, 640)
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self.setStyleSheet(Theme.get("setup"))
         self._build()
         self._populate()
 
     def _build(self):
-        main = QVBoxLayout(self)
+        main = self.content_layout
         main.setContentsMargins(24, 20, 24, 20)
         main.setSpacing(14)
 
@@ -269,7 +268,7 @@ class PlannerSetupDialog(QDialog):
 # Recommendation Dialog
 # ══════════════════════════════════════════════════════════════════════════════
 
-class RecommendationDialog(QDialog):
+class RecommendationDialog(BaseDialog):
     """
     Shows after building the schedule (or on demand from Stats tab).
     Displays:
@@ -280,16 +279,14 @@ class RecommendationDialog(QDialog):
     """
 
     def __init__(self, result: ScheduleResult, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, title="Schedule Analysis", icon="📊")
         self.result = result
-        self.setWindowTitle("📊 Schedule Analysis")
         self.setMinimumSize(620, 660)
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self.setStyleSheet(Theme.get("setup"))
         self._build()
 
     def _build(self):
-        main = QVBoxLayout(self)
+        main = self.content_layout
         main.setContentsMargins(20, 20, 20, 20)
         main.setSpacing(12)
 

@@ -245,7 +245,7 @@ class Theme:
     @classmethod
     def _sheet_dialog(cls) -> str:
         p = cls._p
-        return f"""
+        return cls._sheet_titlebar() + f"""
     QDialog, QWidget    {{ background:{p['bg_base']}; color:{p['text']}; font-family:'Segoe UI'; }}
     QScrollArea         {{ background:transparent; border:none; }}
     QLabel              {{ background:transparent; color:{p['text']}; }}
@@ -306,30 +306,10 @@ class Theme:
     @classmethod
     def _sheet_panel(cls) -> str:
         p = cls._p
-        return f"""
+        return cls._sheet_titlebar() + f"""
     QMainWindow, QWidget {{
         background:{p['bg_base']}; color:{p['text']};
         font-family:'Segoe UI'; font-size:13px;
-    }}
-    QWidget#custom_title_bar {{
-        background:{p['bg_mantle']}; border-bottom:1px solid {p['border']};
-    }}
-    QLabel#title_bar_label {{
-        color:{p['text']}; font-size:13px; font-weight:bold; background:transparent;
-    }}
-    QPushButton#title_btn {{
-        background:transparent; color:{p['text_sub']};
-        border:none; border-radius:4px; font-size:13px;
-    }}
-    QPushButton#title_btn:hover {{
-        background:{p['bg_surface0']}; color:{p['text']};
-    }}
-    QPushButton#title_btn_close {{
-        background:transparent; color:{p['text_sub']};
-        border:none; border-radius:4px; font-size:13px;
-    }}
-    QPushButton#title_btn_close:hover {{
-        background:{p['red']}; color:#ffffff;
     }}
     QTabWidget::pane   {{ border:1px solid {p['border']}; border-radius:6px; }}
     QTabBar::tab       {{
@@ -442,7 +422,7 @@ class Theme:
     @classmethod
     def _sheet_switcher(cls) -> str:
         p = cls._p
-        return f"""
+        return cls._sheet_titlebar() + f"""
     QDialog, QWidget {{ background:{p['bg_base']}; color:{p['text']}; font-family:'Segoe UI'; }}
     QPushButton#btn_primary {{
         background:{p['accent']}; color:{p['accent_text']}; border:none;
@@ -462,7 +442,7 @@ class Theme:
     @classmethod
     def _sheet_setup(cls) -> str:
         p = cls._p
-        return f"""
+        return cls._sheet_titlebar() + f"""
     QDialog, QWidget, QScrollArea {{
         background:{p['bg_base']}; color:{p['text']}; font-family:'Segoe UI';
     }}
@@ -512,7 +492,7 @@ class Theme:
     @classmethod
     def _sheet_slot_order(cls) -> str:
         p = cls._p
-        return f"""
+        return cls._sheet_titlebar() + f"""
     QDialog, QWidget {{
         background:{p['bg_base']}; color:{p['text']}; font-family:'Segoe UI';
     }}
@@ -560,7 +540,7 @@ class Theme:
     @classmethod
     def _sheet_log(cls) -> str:
         p = cls._p
-        return f"""
+        return cls._sheet_titlebar() + f"""
     QDialog, QWidget       {{ background:{p['bg_base']}; color:{p['text']}; font-family:'Segoe UI'; }}
     QTabBar::tab:selected  {{ background:{p['bg_surface1']}; color:{p['text']}; }}
     QTabBar::tab           {{
@@ -598,6 +578,34 @@ class Theme:
     }}
     QLabel {{ background:transparent; color:{p['text']}; }}
     {cls._sheet_scrollbar()}
+"""
+
+    # ── titlebar (shared — included in every sheet that uses BaseDialog) ──────
+
+    @classmethod
+    def _sheet_titlebar(cls) -> str:
+        p = cls._p
+        return f"""
+    QWidget#custom_title_bar {{
+        background:{p['bg_mantle']}; border-bottom:1px solid {p['border']};
+    }}
+    QLabel#title_bar_label {{
+        color:{p['text']}; font-size:13px; font-weight:bold; background:transparent;
+    }}
+    QPushButton#title_btn {{
+        background:transparent; color:{p['text_sub']};
+        border:none; border-radius:4px; font-size:13px;
+    }}
+    QPushButton#title_btn:hover {{
+        background:{p['bg_surface0']}; color:{p['text']};
+    }}
+    QPushButton#title_btn_close {{
+        background:transparent; color:{p['text_sub']};
+        border:none; border-radius:4px; font-size:13px;
+    }}
+    QPushButton#title_btn_close:hover {{
+        background:{p['red']}; color:#ffffff;
+    }}
 """
 
     # ── scrollbar ─────────────────────────────────────────────────────────────

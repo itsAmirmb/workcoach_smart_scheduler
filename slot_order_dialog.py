@@ -18,6 +18,7 @@ from PyQt5.QtGui import QColor
 
 from planner_setup_dialog import PlannerSetupDialog
 from theme import Theme
+from base_dialog import BaseDialog
 
 def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
 
@@ -153,25 +154,20 @@ class SlotRowWidget(QWidget):
         return QSize(460, 54 if self.slot["type"] == "work" else 34)
 
 
-class SlotOrderDialog(QDialog):
+class SlotOrderDialog(BaseDialog):
 
     def __init__(self, schedule: list, engine, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, title="Session Slot Order", icon="📋")
         self.engine       = engine
         self._original    = [copy.deepcopy(s) for s in schedule]
         self.schedule     = _recalc_slot_of_task([copy.deepcopy(s) for s in schedule])
         self._cur         = getattr(engine, "current_index", -1)
 
-        self.setWindowTitle("📋 Session Slot Order")
         self.setMinimumSize(580, 600)
-        self.resize(580, 720)
-
         screen_geom = QDesktopWidget().availableGeometry()
         max_height = screen_geom.height() - 100
-
         self.resize(580, max_height)
 
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self.setStyleSheet(Theme.get("slot_order"))
         self._build_ui()
         self._populate()
@@ -182,7 +178,7 @@ class SlotOrderDialog(QDialog):
     # ══════════════════════════════════════════════════════════════════════════
 
     def _build_ui(self):
-        main = QVBoxLayout(self)
+        main = self.content_layout
         main.setContentsMargins(20, 20, 20, 20)
         main.setSpacing(12)
 

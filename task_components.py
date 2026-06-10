@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QDateTime
 from db_manager import DatabaseManager
 from theme import Theme
+from base_dialog import BaseDialog
 
 PRIORITY_MAP    = {1:"🟢 Low", 2:"🔵 Medium", 3:"🟠 High", 4:"🔴 Urgent"}
 def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
@@ -363,18 +364,17 @@ class CategoryGroupWidget(QWidget):
 # Category Manager Dialog
 # ══════════════════════════════════════════════════════════════════════════════
 
-class CategoryManagerDialog(QDialog):
+class CategoryManagerDialog(BaseDialog):
 
     def __init__(self, db: DatabaseManager, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, title="Manage Categories", icon="📦")
         self.db = db
-        self.setWindowTitle("📦 Manage Categories")
         self.setMinimumSize(500, 420)
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self._build(); self._apply_style(); self._load()
 
     def _build(self):
-        main = QVBoxLayout(self); main.setContentsMargins(20,20,20,20); main.setSpacing(12)
+        main = self.content_layout
+        main.setContentsMargins(20,20,20,20); main.setSpacing(12)
 
         title = QLabel("Defined Categories"); title.setStyleSheet(f"font-size:15px;font-weight:bold;color:{Theme.color('text')};")
         main.addWidget(title)
@@ -481,21 +481,25 @@ class CategoryManagerDialog(QDialog):
 # Task Dialog
 # ══════════════════════════════════════════════════════════════════════════════
 
-class TaskDialog(QDialog):
+class TaskDialog(BaseDialog):
 
     def __init__(self, db:DatabaseManager, task_id:str=None, preset_category:str="", parent=None):
-        super().__init__(parent)
+        self._is_edit = bool(db.get_task_by_id(task_id) if task_id else None)
+        super().__init__(parent,
+                         title="Edit Task" if self._is_edit else "New Task",
+                         icon="✏️" if self._is_edit else "➕")
         self.db   = db; self.task_id = task_id
         self.task = db.get_task_by_id(task_id) if task_id else None
-        self.setWindowTitle("Edit Task" if self.task else "New Task")
         self.setMinimumWidth(420)
-        self.setWindowFlags(Qt.Dialog | Qt.WindowCloseButtonHint)
         self._build_ui(); self._apply_style()
         if self.task: self._populate()
         elif preset_category: self.inp_category.setCurrentText(preset_category)
 
     def _build_ui(self):
-        layout = QFormLayout(self); layout.setSpacing(12); layout.setContentsMargins(20,20,20,20)
+        from PyQt5.QtWidgets import QFormLayout, QWidget
+        wrapper = QWidget()
+        layout = QFormLayout(wrapper); layout.setSpacing(12); layout.setContentsMargins(20,20,20,20)
+        self.content_layout.addWidget(wrapper)
 
         self.inp_title    = QLineEdit(); self.inp_title.setPlaceholderText("Task title")
         self.inp_est      = QSpinBox();  self.inp_est.setRange(1,600); self.inp_est.setSuffix(" min"); self.inp_est.setValue(30)

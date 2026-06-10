@@ -18,20 +18,21 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 from db_manager import DatabaseManager
 from theme import Theme
+from base_dialog import BaseDialog
 
 PRIORITY_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
 
 def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
 
 
-class SessionReviewDialog(QDialog):
+class SessionReviewDialog(BaseDialog):
 
     def __init__(self, db: DatabaseManager, worked_task_ids=None, parent=None,
                  title: str    = "🎯 Session Complete!",
                  subtitle: str = "How much progress did you make?",
-                 logger=None,           # EventLogger — optional, fully backward-compatible
+                 logger=None,
                  session_id: str = ""):
-        super().__init__(parent)
+        super().__init__(parent, title="Session Review", icon="🎯", show_minimize=True)
         self.db          = db
         self.title_text  = title
         self.subtitle_text = subtitle
@@ -39,7 +40,7 @@ class SessionReviewDialog(QDialog):
         self.session_id  = session_id
 
         self.progress_sliders: dict = {}
-        self._progress_before: dict = {}   # task_id → progress at dialog open time
+        self._progress_before: dict = {}
         self._saved = False
 
         if worked_task_ids is None:
@@ -53,11 +54,10 @@ class SessionReviewDialog(QDialog):
     # ── UI ────────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
-        self.setWindowTitle("Session Review")
         self.setMinimumWidth(500)
-        self.setWindowFlags(Qt.Window | Qt.WindowCloseButtonHint | Qt.WindowStaysOnTopHint)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
 
-        main = QVBoxLayout(self)
+        main = self.content_layout
         main.setSpacing(16)
         main.setContentsMargins(24, 24, 24, 24)
 
