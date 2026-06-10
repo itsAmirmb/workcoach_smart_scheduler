@@ -144,8 +144,14 @@ class DatabaseManager:
         return next((t for t in self.get_all_tasks() if t["id"] == task_id), None)  
 
     def add_task(self, title: str, estimated_minutes: int, priority: int,
-                 deadline: str, category: str = "General", notes: str = "", excluded: bool = False) -> dict:
+                 deadline: str, category: str = "General", notes: str = "",
+                 excluded: bool = False, depends_on: list = None,
+                 order: int = None) -> dict:
         tasks = self.get_all_tasks()
+        # اگه order داده نشده، بعد از آخرین تسک همین کتگوری قرار بگیره
+        if order is None:
+            cat_tasks = [t for t in tasks if t.get("category", "General") == category]
+            order = max((t.get("order", 0) for t in cat_tasks), default=0) + 1
         task = {
             "id":                 str(uuid.uuid4())[:8],
             "title":              title,
@@ -157,7 +163,9 @@ class DatabaseManager:
             "status":             "todo",
             "progress_percent":   0,
             "actual_minutes":     0,
-            "excluded": excluded,
+            "excluded":           excluded,
+            "depends_on":         depends_on or [],   # list of task_id strings
+            "order":              order,               # ترتیب در کتگوری (1-based)
             "created_at":         datetime.now().isoformat(),
         }
         tasks.append(task)
@@ -229,6 +237,38 @@ class DatabaseManager:
         if name in cats and name != "General":
             cats.remove(name)
             self.update_config(categories=cats)
+
+    def reorder_tasks_in_category(self, category: str, ordered_ids: list):
+        """ترتیب تسک‌های یک کتگوری رو طبق لیست ordered_ids آپدیت می‌کنه."""
+        tasks = self.get_all_tasks()
+        id_to_order = {tid: idx + 1 for idx, tid in enumerate(ordered_ids)}
+        for t in tasks:
+            if t.get("category", "General") == category and t["id"] in id_to_order:
+                t["order"] = id_to_order[t["id"]]
+                t["updated_at"] = datetime.now().isoformat()
+        self._write(self.tasks_path, tasks)
+
+    def get_blocking_task(self, task: dict) -> "dict | None":
+        """
+        اگه تسکی در کتگوریش پیش‌نیاز داره (order کمتر از خودش و هنوز done نشده)،
+        اون تسک رو برمی‌گردونه. وگرنه None.
+        """
+        cat = task.get("category", "General")
+        my_order = task.get("order", 0)
+        if my_order <= 1:
+            return None
+        # همه تسک‌های همین کتگوری که order کمتری دارن و done نشدن
+        cat_tasks = [
+            t for t in self.get_all_tasks()
+            if t.get("category", "General") == cat
+            and t["id"] != task["id"]
+            and t.get("order", 0) < my_order
+            and t.get("status") != "done"
+        ]
+        if not cat_tasks:
+            return None
+        # نزدیک‌ترین پیش‌نیاز (بالاترین order که از خودم کمتره)
+        return max(cat_tasks, key=lambda t: t.get("order", 0))
 
     def rename_category(self, old_name: str, new_name: str):
         cats = self.get_config().get("categories", ["General"])

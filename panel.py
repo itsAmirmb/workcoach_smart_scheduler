@@ -449,8 +449,9 @@ class ManagementPanel(QMainWindow):
                     return (
                         excluded_order,
                         status_val,
-                        -t.get("priority", 2),            # اولویت بالاتر = عدد کوچکتر
-                        -t.get("progress_percent", 0)     # پیشرفت بیشتر = عدد کوچکتر
+                        t.get("order", 9999),       # ترتیب order در کتگوری (اصلی‌ترین معیار)
+                        -t.get("priority", 2),       # اولویت بالاتر = عدد کوچکتر
+                        -t.get("progress_percent", 0)
                     )
                 sorted_tasks = sorted(cat_tasks, key=task_sort_key)
 
@@ -724,12 +725,20 @@ class ManagementPanel(QMainWindow):
                 cl2.addWidget(lbl_s)
 
                 names = []
+                seen_ids = set()
                 for s in dp.slots:
-                    if s["type"] == "work" and s.get("task_title") \
-                            and s["task_title"] not in names:
-                        names.append(s["task_title"])
+                    if s["type"] == "work" and s.get("task_id") and s["task_id"] not in seen_ids:
+                        seen_ids.add(s["task_id"])
+                        # چک dependency
+                        task_obj = self.db.get_task_by_id(s["task_id"])
+                        blocker = self.db.get_blocking_task(task_obj) if task_obj else None
+                        order_str = f"#{task_obj.get('order', '')}" if task_obj and task_obj.get("order") else ""
+                        if blocker:
+                            names.append(f"{order_str} {s['task_title'][:20]} ⛓")
+                        else:
+                            names.append(f"{order_str} {s['task_title'][:20]}")
                 if names:
-                    lbl_t = QLabel("  →  " + "  |  ".join(t[:24] for t in names))
+                    lbl_t = QLabel("  →  " + "  |  ".join(names))
                     lbl_t.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
                     cl2.addWidget(lbl_t)
 
@@ -765,10 +774,19 @@ class ManagementPanel(QMainWindow):
 
             info = QVBoxLayout(); info.setSpacing(2)
             category = st.task.get("category", "General")
-            title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + f"{st.task['title']} ({category})"
+            order_val = st.task.get("order")
+            order_str = f" #{order_val}" if order_val else ""
+            title_txt = ("⚠️ OVERDUE — " if st.is_overdue else "") + f"{st.task['title']} ({category}{order_str})"
             lbl_title = QLabel(title_txt)
             lbl_title.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};background:transparent;")
             info.addWidget(lbl_title)
+
+            # dependency badge
+            blocker = self.db.get_blocking_task(st.task)
+            if blocker:
+                lbl_dep = QLabel(f"⛓ Waiting for: {blocker['title'][:30]}")
+                lbl_dep.setStyleSheet(f"font-size:11px;color:{Theme.color('peach')};background:transparent;")
+                info.addWidget(lbl_dep)
 
             h, m   = divmod(st.remaining_min, 60)
             dl_str = st.task.get("deadline", "")[:16].replace("T", " ")

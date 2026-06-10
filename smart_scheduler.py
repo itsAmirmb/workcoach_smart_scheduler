@@ -153,6 +153,89 @@ class SmartScheduler:
             max_categories_per_day  = profile.max_categories_per_day,
         )
 
+    def _sort_by_dependency(self, tasks: list) -> list:
+        """
+        تسک‌ها رو طبق ترتیب order داخل کتگوری مرتب می‌کنه.
+        تسک‌هایی که پیش‌نیاز دارن (order > 1 و پیش‌نیازشون done نشده)
+        بعد از پیش‌نیازشون قرار می‌گیرن — ولی همچنان نمایش داده می‌شن.
+        
+        الگوریتم:
+        1. گروه‌بندی بر اساس کتگوری
+        2. داخل هر کتگوری: sort بر اساس order
+        3. ادغام با حفظ وزن score (کتگوری‌ها interleave می‌شن ولی داخل هر کتگوری ترتیب محفوظه)
+        """
+        from collections import defaultdict
+        
+        # گروه‌بندی بر اساس کتگوری، با حفظ score-based sort داخل هر گروه
+        cat_groups: dict = defaultdict(list)
+        for task in tasks:
+            cat = task.get("category", "General")
+            cat_groups[cat].append(task)
+        
+        # داخل هر کتگوری: sort بر اساس order (تسک‌هایی که order ندارن آخر)
+        for cat in cat_groups:
+            cat_groups[cat].sort(key=lambda t: t.get("order", 9999))
+        
+        # حالا باید تسک‌ها رو با رعایت دو چیز merge کنیم:
+        # 1. داخل هر کتگوری: ترتیب order رعایت بشه
+        # 2. بین کتگوری‌ها: score بالاتر زودتر بیاد
+        # راه‌حل: برای هر تسک یه "effective_score" محاسبه می‌کنیم
+        # که اگه پیش‌نیاز داره، score پیش‌نیازش رو می‌گیره (یعنی نمی‌تونه از پیش‌نیاز جلو بیفته)
+        
+        done_ids = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+        task_map = {t["id"]: t for t in tasks}
+        
+        def effective_score(task):
+            """score واقعی تسک، که محدود به score پیش‌نیازهای pending داخل کتگوریشه."""
+            # score خود تسک از scored_tasks cache نگیریم — فقط order رو چک کنیم
+            return task.get("_score", 0)
+        
+        # flatten با رعایت ترتیب: برای هر کتگوری، تسک‌ها به ترتیب order می‌آن
+        # ولی interleave با کتگوری‌های دیگه بر اساس score اول هر کتگوری
+        result = []
+        # هر کتگوری یه queue داره — فقط تسکی می‌تونه بره که پیش‌نیازش در همون کتگوری done باشه یا قبلاً در result باشه
+        cat_queues = {cat: list(tasks_list) for cat, tasks_list in cat_groups.items()}
+        result_ids = set(done_ids)  # شامل done شده‌ها هم هست
+        
+        max_iter = len(tasks) * 2  # safety
+        iterations = 0
+        
+        while any(cat_queues.values()) and iterations < max_iter:
+            iterations += 1
+            # از هر کتگوری، اولین تسکی که unblocked هست پیدا کن
+            candidates = []
+            for cat, queue in cat_queues.items():
+                if not queue:
+                    continue
+                first = queue[0]
+                # بررسی: آیا تسک‌های قبلی همین کتگوری (order کمتر) همه در result_ids هستن؟
+                my_order = first.get("order", 0)
+                blocked = False
+                for t in tasks:
+                    if (t.get("category", "General") == cat 
+                        and t.get("order", 9999) < my_order
+                        and t["id"] not in result_ids):
+                        blocked = True
+                        break
+                if not blocked:
+                    candidates.append((first.get("_score", 0), cat, first))
+            
+            if not candidates:
+                # همه blocked هستن — بقیه رو همونجور اضافه کن (edge case)
+                for cat, queue in cat_queues.items():
+                    result.extend(queue)
+                    queue.clear()
+                break
+            
+            # بالاترین score رو انتخاب کن
+            candidates.sort(key=lambda x: x[0], reverse=True)
+            _, best_cat, best_task = candidates[0]
+            result.append(best_task)
+            result_ids.add(best_task["id"])
+            cat_queues[best_cat].pop(0)
+        
+        return result
+
     def build_full_schedule(self) -> ScheduleResult:
         """
         Full pipeline:
@@ -169,6 +252,16 @@ class SmartScheduler:
             return ScheduleResult([], [], [], ["No pending tasks — you're all caught up! 🎉"], [], True)
 
         scored        = self._score_tasks(tasks, profile)
+        # اضافه کردن score به هر task برای استفاده در _sort_by_dependency
+        for st in scored:
+            st.task["_score"] = st.score
+        scored_ordered = self._sort_by_dependency([st.task for st in scored])
+        # بازسازی scored بر اساس ترتیب جدید
+        task_to_scored = {st.task["id"]: st for st in scored}
+        scored = [task_to_scored[t["id"]] for t in scored_ordered if t["id"] in task_to_scored]
+        # پاکسازی _score موقت
+        for st in scored:
+            st.task.pop("_score", None)
         recommendations, warnings, feasible = self._analyse(scored, profile)
         today_slots   = self._build_today_slots(scored, profile)
         day_plans     = self._build_day_plans(scored, profile)
