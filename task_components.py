@@ -62,6 +62,10 @@ class TaskRowWidget(QFrame):
         # ── دکمه Exclude (ستاره یا قفل) ──────────────────────────────────────
         self.btn_exclude = QPushButton("🔒" if self.task.get("excluded") else "📌")
         self.btn_exclude.setFixedSize(24, 24)
+        self.btn_exclude.setObjectName("task_exclude_btn")
+        self.btn_exclude.setToolTip("Exclude from schedule (click to toggle)")
+        self.btn_exclude.clicked.connect(self._toggle_exclude)
+        layout.addWidget(self.btn_exclude)
 
 
         task    = self.task
@@ -71,17 +75,41 @@ class TaskRowWidget(QFrame):
 
         info_col = QVBoxLayout(); info_col.setSpacing(4)
 
-        # Row 1: status icon + title + priority
+        # Row 1: status icon + order badge + title + dependency badge + priority
         row1 = QHBoxLayout(); row1.setSpacing(8)
         status_icon, _ = STATUS_MAP.get(task.get("status","todo"), ("⏳","text_muted"))
         lbl_s = QLabel(status_icon); lbl_s.setFixedWidth(20); row1.addWidget(lbl_s)
+
+        # ── Order badge (شماره ترتیب در کتگوری) ──────────────────────────────
+        order_val = task.get("order")
+        if order_val is not None:
+            lbl_order = QLabel(f"#{order_val}")
+            lbl_order.setStyleSheet(
+                f"font-size:10px;font-weight:bold;color:{Theme.color('text_sub')};"
+                f"background:{Theme.color('bg_surface0')};border-radius:4px;padding:1px 5px;min-width:20px;"
+            )
+            lbl_order.setToolTip("Order in category (drag rows to reorder)")
+            row1.addWidget(lbl_order)
 
         lbl_title = QLabel(task["title"])
         if is_done:
             lbl_title.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};text-decoration:line-through;")
         else:
             lbl_title.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};")
-        row1.addWidget(lbl_title); row1.addStretch()
+        row1.addWidget(lbl_title)
+
+        # ── Dependency badge: اگه پیش‌نیاز داره نشون بده ────────────────────
+        blocker = self.panel.db.get_blocking_task(task)
+        if blocker and not is_done:
+            lbl_dep = QLabel(f"⛓ after: {blocker['title'][:22]}")
+            lbl_dep.setStyleSheet(
+                f"font-size:10px;color:{Theme.color('peach')};"
+                f"background:{Theme.color('bg_surface0')};border-radius:4px;padding:1px 5px;"
+            )
+            lbl_dep.setToolTip(f"Depends on: {blocker['title']}")
+            row1.addWidget(lbl_dep)
+
+        row1.addStretch()
 
         pri   = task.get("priority",2); color = PRIORITY_COLORS().get(pri, Theme.color("accent"))
         lbl_p = QLabel(PRIORITY_MAP.get(pri,"")); lbl_p.setStyleSheet(f"color:{color};font-size:11px;")
@@ -135,6 +163,14 @@ class TaskRowWidget(QFrame):
         btn_dup = _btn("📋", "Duplicate Task"); btn_dup.clicked.connect(lambda: self.panel._duplicate_task(tid))
         btn_col.addWidget(btn_dup)
 
+        # ── دکمه‌های جابجایی ترتیب ───────────────────────────────────────────
+        btn_up   = _btn("↑", "Move up (earlier in category)")
+        btn_down = _btn("↓", "Move down (later in category)")
+        btn_up.clicked.connect(lambda: self._move_order(-1))
+        btn_down.clicked.connect(lambda: self._move_order(+1))
+        btn_col.addWidget(btn_up)
+        btn_col.addWidget(btn_down)
+
         if is_done:
             btn_rv = _btn("↩️","Revert to In Progress")
             btn_rv.clicked.connect(lambda: self.panel._revert_task(tid))
@@ -147,6 +183,26 @@ class TaskRowWidget(QFrame):
         btn_del = _btn("🗑️","Delete"); btn_del.clicked.connect(lambda: self.panel._delete_task(tid))
         btn_col.addWidget(btn_del)
         layout.addLayout(btn_col)
+
+    def _move_order(self, direction: int):
+        """direction: -1 = move up (earlier), +1 = move down (later)"""
+        db  = self.panel.db
+        cat = self.task.get("category", "General")
+        # همه تسک‌های همین کتگوری به ترتیب order
+        cat_tasks = sorted(
+            [t for t in db.get_all_tasks() if t.get("category", "General") == cat],
+            key=lambda t: t.get("order", 9999)
+        )
+        ids = [t["id"] for t in cat_tasks]
+        my_idx = next((i for i, t in enumerate(cat_tasks) if t["id"] == self.task["id"]), None)
+        if my_idx is None:
+            return
+        swap_idx = my_idx + direction
+        if swap_idx < 0 or swap_idx >= len(ids):
+            return
+        ids[my_idx], ids[swap_idx] = ids[swap_idx], ids[my_idx]
+        db.reorder_tasks_in_category(cat, ids)
+        self.panel._load_tasks()
 
     def _toggle_exclude(self):
         new_val = not self.task.get("excluded", False)
@@ -518,6 +574,12 @@ class TaskDialog(BaseDialog):
 
         self.inp_notes = QTextEdit(); self.inp_notes.setPlaceholderText("Notes (optional)"); self.inp_notes.setMaximumHeight(80)
 
+        # order در کتگوری
+        self.spin_order = QSpinBox()
+        self.spin_order.setRange(1, 999)
+        self.spin_order.setValue(1)
+        self.spin_order.setToolTip("Order within category — lower = earlier prerequisite. Use ↑↓ buttons in task list to adjust.")
+
         # بعد از layout.addRow("", self.chk_exclude) اضافه شود:
         self.spin_copies = QSpinBox()
         self.spin_copies.setRange(1, 20)
@@ -533,8 +595,9 @@ class TaskDialog(BaseDialog):
         layout.addRow("Priority:",     self.inp_priority)
         layout.addRow("Deadline:",     self.inp_deadline)
         layout.addRow("Category:",     self.inp_category)
+        layout.addRow("Order in cat:", self.spin_order)
         layout.addRow("Notes:",        self.inp_notes)
-        layout.addRow("", self.chk_exclude)   # یا layout.addRow(self.chk_exclude)
+        layout.addRow("", self.chk_exclude)
 
 
         btn_row = QHBoxLayout()
@@ -558,6 +621,8 @@ class TaskDialog(BaseDialog):
         else: self.inp_category.setCurrentText(cat)
         self.inp_notes.setPlainText(t.get("notes",""))
         self.chk_exclude.setChecked(t.get("excluded", False))
+        if t.get("order"):
+            self.spin_order.setValue(t["order"])
 
         self.spin_copies.setEnabled(False)
         self.spin_copies.setToolTip("Cannot change number of copies when editing an existing task")
@@ -577,11 +642,12 @@ class TaskDialog(BaseDialog):
         notes = self.inp_notes.toPlainText().strip()
         excluded = self.chk_exclude.isChecked()
         copies = self.spin_copies.value()
+        order  = self.spin_order.value()
 
         if self.task_id:  # حالت ویرایش
             self.db.update_task(self.task_id, title=title, estimated_minutes=self.inp_est.value(),
                                 priority=priority, deadline=deadline, category=category,
-                                notes=notes, excluded=excluded)
+                                notes=notes, excluded=excluded, order=order)
         else:  # حالت جدید
             for i in range(1, copies + 1):
                 if copies == 1:
@@ -596,6 +662,7 @@ class TaskDialog(BaseDialog):
                     category=category,
                     notes=notes,
                     excluded=excluded,
+                    order=order + (i - 1),  # هر کپی order جداگانه می‌گیره
                 )
         self.accept()
 
