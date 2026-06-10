@@ -517,6 +517,15 @@ class SmartScheduler:
                 remaining.pop(chosen, None)
                 continue
 
+            # ── Tail-merge: اگه باقیمانده بعد از این slot خیلی کمه،
+            # بجای یه slot ناقص جداگانه، همین slot رو یه کم بلندتر کن.
+            # threshold: کمتر از 40% یه slot کامل = ادغام
+            tail_threshold = 15
+            leftover = remaining[chosen] - duration
+            if 0 < leftover <= tail_threshold:
+                duration += leftover
+                leftover  = 0
+
             sequence.append((chosen, duration))
             remaining[chosen] -= duration
             if remaining[chosen] <= 0:
