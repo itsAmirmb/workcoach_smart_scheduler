@@ -149,6 +149,7 @@ class BaseDialog(_DragMixin, QDialog):
         QDialog.__init__(self, parent)
         self._init_drag()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        from main import app_icon; self.setWindowIcon(app_icon())
 
         # ── Root layout ───────────────────────────────────────────────────────
         self._root_layout = QVBoxLayout(self)
@@ -198,6 +199,7 @@ class BaseMainWindow(_DragMixin, QMainWindow):
         QMainWindow.__init__(self, parent)
         self._init_drag()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
+        from main import app_icon; self.setWindowIcon(app_icon())
 
         # ── Central widget wrapper ─────────────────────────────────────────────
         self._central = QWidget()

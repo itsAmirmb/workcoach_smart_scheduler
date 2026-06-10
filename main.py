@@ -1,6 +1,13 @@
 import sys
+
+# ── ویندوز: AppUserModelID باید قبل از هر چیزی ست بشه ────────────────────────
+# بدون این خط، taskbar ویندوز آیکون پایتون رو نشون میده نه آیکون برنامه
+if sys.platform == "win32":
+    import ctypes
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("WorkCoach.App.1")
+
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMessageBox
-from PyQt5.QtGui import QIcon, QColor, QPixmap, QPainter
+from PyQt5.QtGui import QIcon
 from PyQt5.QtCore import Qt, QSharedMemory
 
 from workspace_manager    import WorkspaceManager
@@ -12,12 +19,16 @@ from panel                import ManagementPanel
 from theme import Theme
 
 
-def _make_icon(color: str = "#89b4fa") -> QIcon:
-    px = QPixmap(32, 32); px.fill(Qt.transparent)
-    p  = QPainter(px); p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor(color)); p.setPen(Qt.NoPen)
-    p.drawEllipse(2, 2, 28, 28); p.end()
-    return QIcon(px)
+def app_icon() -> QIcon:
+    """Load 1.ico from the app directory. Used everywhere an icon is needed."""
+    import os
+    # هم برای اجرای مستقیم پایتون، هم برای PyInstaller (frozen)
+    if getattr(sys, "frozen", False):
+        base = os.path.dirname(sys.executable)
+    else:
+        base = os.path.dirname(os.path.abspath(__file__))
+    ico_path = os.path.join(base, "1.ico")
+    return QIcon(ico_path)
 
 
 class WorkCoachApp:
@@ -25,6 +36,7 @@ class WorkCoachApp:
     def __init__(self):
         self.app = QApplication(sys.argv)
         self.app.setApplicationName("WorkCoach")
+        self.app.setWindowIcon(app_icon())          # taskbar / alt-tab icon
         self.app.setQuitOnLastWindowClosed(False)
 
         # ── Single‑instance lock ──────────────────────────────────────────
@@ -89,7 +101,8 @@ class WorkCoachApp:
                 ws_callback     = self._open_switcher,
                 wm              = self.wm,
             )
-            self.widget._app_ref = self        
+            self.widget._app_ref = self
+            self.widget.setWindowIcon(app_icon())   # اطمینان از آیکون صحیح در taskbar
             self.widget.show()
         else:
             # Hot-swap: update widget's references and refresh UI
@@ -128,7 +141,7 @@ class WorkCoachApp:
 
     def _setup_tray(self):
         info = self.wm.current_workspace_info()
-        self.tray = QSystemTrayIcon(_make_icon(info.get("color","#89b4fa")), self.app)
+        self.tray = QSystemTrayIcon(app_icon(), self.app)
         self.tray.setToolTip(f"WorkCoach — {info['icon']} {info['name']}")
 
         menu = QMenu()

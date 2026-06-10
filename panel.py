@@ -88,10 +88,10 @@ class ManagementPanel(QMainWindow):
         layout.setSpacing(8)
 
         lbl_icon = QLabel()
-        pixmap = QPixmap("1.ico")
-        pixmap = QPixmap("1.ico").scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        lbl_icon.setPixmap(pixmap)  
-        lbl_icon.setStyleSheet("font-size:16px; background:transparent;")
+        from main import app_icon
+        pixmap = app_icon().pixmap(24, 24)
+        lbl_icon.setPixmap(pixmap)
+        lbl_icon.setStyleSheet("background:transparent;")
         lbl_title = QLabel("WorkCoach — Management Panel")
         lbl_title.setObjectName("title_bar_label")
 
@@ -1262,6 +1262,10 @@ class ManagementPanel(QMainWindow):
                 mini._apply_scale()   # ← اندازه‌ها (که expand_btn را هم آپدیت می‌کند)
                 mini._sync()          # ← رنگ lbl_timer بر اساس state جاری
                 mini.update()
+             # ── tray menu را هم با تم جدید sync کن ──────────────────
+            app = getattr(self.widget_ref, '_app_ref', None)
+            if app and hasattr(app, '_refresh_tray_menu'):
+                app._refresh_tray_menu()
 
     #...................................................
     def _export_data(self):

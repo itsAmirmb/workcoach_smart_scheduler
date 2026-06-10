@@ -31,6 +31,10 @@ def DARK_MSG() -> str: return Theme.get("msg")
 # Task Row Widget
 # ══════════════════════════════════════════════════════════════════════════════
 
+# ══════════════════════════════════════════════════════════════════════════════
+# Task Row Widget
+# ══════════════════════════════════════════════════════════════════════════════
+
 class TaskRowWidget(QFrame):
 
     def __init__(self, task: dict, panel: "ManagementPanel", group: "CategoryGroupWidget" = None):
@@ -58,11 +62,6 @@ class TaskRowWidget(QFrame):
         # ── دکمه Exclude (ستاره یا قفل) ──────────────────────────────────────
         self.btn_exclude = QPushButton("🔒" if self.task.get("excluded") else "📌")
         self.btn_exclude.setFixedSize(24, 24)
-        self.btn_exclude.setObjectName("task_exclude_btn")
-        self.btn_exclude.setToolTip("Exclude from schedule (click to toggle)")
-        self.btn_exclude.clicked.connect(self._toggle_exclude)
-        layout.addWidget(self.btn_exclude)
-        # ───────────────────────────────────────────────────────────────────────
 
 
         task    = self.task
