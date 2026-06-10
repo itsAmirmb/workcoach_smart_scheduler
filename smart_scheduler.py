@@ -153,87 +153,87 @@ class SmartScheduler:
             max_categories_per_day  = profile.max_categories_per_day,
         )
 
+    def _get_cat_order_map(self) -> Dict[str, Dict[str, int]]:
+        """
+        یه map برمی‌گردونه: {category: {task_id: order}}
+        برای همه تسک‌های موجود در DB (نه فقط pending).
+        """
+        result: Dict[str, Dict[str, int]] = {}
+        for t in self.db.get_all_tasks():
+            cat = t.get("category", "General")
+            result.setdefault(cat, {})[t["id"]] = t.get("order", 9999)
+        return result
+
+    def _is_blocked(self, task: dict, scheduled_ids: set,
+                    cat_order_map: Dict[str, Dict[str, int]]) -> bool:
+        """
+        یه تسک blocked هست اگه در همون کتگوری تسکی با order کمتر وجود داشته باشه
+        که هنوز scheduled نشده و done نیست.
+
+        scheduled_ids: مجموعه task_id هایی که قبلاً در sequence قرار گرفتن
+                       یا status=done دارن.
+        """
+        cat      = task.get("category", "General")
+        my_order = task.get("order", 9999)
+        if my_order <= 1:
+            return False
+        orders_in_cat = cat_order_map.get(cat, {})
+        for tid, ord_val in orders_in_cat.items():
+            if ord_val < my_order and tid not in scheduled_ids:
+                return True
+        return False
+
     def _sort_by_dependency(self, tasks: list) -> list:
         """
-        تسک‌ها رو طبق ترتیب order داخل کتگوری مرتب می‌کنه.
-        تسک‌هایی که پیش‌نیاز دارن (order > 1 و پیش‌نیازشون done نشده)
-        بعد از پیش‌نیازشون قرار می‌گیرن — ولی همچنان نمایش داده می‌شن.
-        
-        الگوریتم:
-        1. گروه‌بندی بر اساس کتگوری
-        2. داخل هر کتگوری: sort بر اساس order
-        3. ادغام با حفظ وزن score (کتگوری‌ها interleave می‌شن ولی داخل هر کتگوری ترتیب محفوظه)
+        تسک‌ها رو به ترتیبی مرتب می‌کنه که:
+        1. داخل هر کتگوری: order کمتر = زودتر (پیش‌نیاز رعایت می‌شه)
+        2. بین کتگوری‌ها: score بالاتر زودتر — ولی هیچ تسکی از پیش‌نیازش جلو نمی‌افته
+
+        این ترتیب برای scored_tasks (ranking و day_plan) استفاده می‌شه.
         """
-        from collections import defaultdict
-        
-        # گروه‌بندی بر اساس کتگوری، با حفظ score-based sort داخل هر گروه
-        cat_groups: dict = defaultdict(list)
-        for task in tasks:
-            cat = task.get("category", "General")
-            cat_groups[cat].append(task)
-        
-        # داخل هر کتگوری: sort بر اساس order (تسک‌هایی که order ندارن آخر)
-        for cat in cat_groups:
-            cat_groups[cat].sort(key=lambda t: t.get("order", 9999))
-        
-        # حالا باید تسک‌ها رو با رعایت دو چیز merge کنیم:
-        # 1. داخل هر کتگوری: ترتیب order رعایت بشه
-        # 2. بین کتگوری‌ها: score بالاتر زودتر بیاد
-        # راه‌حل: برای هر تسک یه "effective_score" محاسبه می‌کنیم
-        # که اگه پیش‌نیاز داره، score پیش‌نیازش رو می‌گیره (یعنی نمی‌تونه از پیش‌نیاز جلو بیفته)
-        
         done_ids = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
-        task_map = {t["id"]: t for t in tasks}
-        
-        def effective_score(task):
-            """score واقعی تسک، که محدود به score پیش‌نیازهای pending داخل کتگوریشه."""
-            # score خود تسک از scored_tasks cache نگیریم — فقط order رو چک کنیم
-            return task.get("_score", 0)
-        
-        # flatten با رعایت ترتیب: برای هر کتگوری، تسک‌ها به ترتیب order می‌آن
-        # ولی interleave با کتگوری‌های دیگه بر اساس score اول هر کتگوری
-        result = []
-        # هر کتگوری یه queue داره — فقط تسکی می‌تونه بره که پیش‌نیازش در همون کتگوری done باشه یا قبلاً در result باشه
-        cat_queues = {cat: list(tasks_list) for cat, tasks_list in cat_groups.items()}
-        result_ids = set(done_ids)  # شامل done شده‌ها هم هست
-        
-        max_iter = len(tasks) * 2  # safety
-        iterations = 0
-        
-        while any(cat_queues.values()) and iterations < max_iter:
-            iterations += 1
-            # از هر کتگوری، اولین تسکی که unblocked هست پیدا کن
-            candidates = []
-            for cat, queue in cat_queues.items():
-                if not queue:
-                    continue
-                first = queue[0]
-                # بررسی: آیا تسک‌های قبلی همین کتگوری (order کمتر) همه در result_ids هستن؟
-                my_order = first.get("order", 0)
-                blocked = False
-                for t in tasks:
-                    if (t.get("category", "General") == cat 
-                        and t.get("order", 9999) < my_order
-                        and t["id"] not in result_ids):
-                        blocked = True
-                        break
-                if not blocked:
-                    candidates.append((first.get("_score", 0), cat, first))
-            
-            if not candidates:
-                # همه blocked هستن — بقیه رو همونجور اضافه کن (edge case)
-                for cat, queue in cat_queues.items():
-                    result.extend(queue)
-                    queue.clear()
+        cat_order_map = self._get_cat_order_map()
+
+        # داخل هر کتگوری تسک‌ها رو sort کن
+        from collections import defaultdict
+        cat_queues: Dict[str, list] = defaultdict(list)
+        for t in tasks:
+            cat_queues[t.get("category", "General")].append(t)
+        for cat in cat_queues:
+            cat_queues[cat].sort(key=lambda t: t.get("order", 9999))
+
+        result: list = []
+        placed_ids: set = set(done_ids)
+        remaining_tasks = {t["id"]: t for t in tasks}
+
+        max_iter = len(tasks) * len(tasks) + 10
+        for _ in range(max_iter):
+            if not remaining_tasks:
                 break
-            
+            # از هر کتگوری، اول unblocked task رو پیدا کن
+            available = []
+            for cat, queue in cat_queues.items():
+                for t in queue:
+                    if t["id"] not in remaining_tasks:
+                        continue
+                    if not self._is_blocked(t, placed_ids, cat_order_map):
+                        available.append(t)
+                        break   # فقط اول unblocked هر کتگوری
+
+            if not available:
+                # همه blocked — بقیه رو به همون ترتیب order اضافه کن
+                for cat in sorted(cat_queues.keys()):
+                    for t in cat_queues[cat]:
+                        if t["id"] in remaining_tasks:
+                            result.append(t)
+                break
+
             # بالاترین score رو انتخاب کن
-            candidates.sort(key=lambda x: x[0], reverse=True)
-            _, best_cat, best_task = candidates[0]
-            result.append(best_task)
-            result_ids.add(best_task["id"])
-            cat_queues[best_cat].pop(0)
-        
+            best = max(available, key=lambda t: t.get("_score", 0))
+            result.append(best)
+            placed_ids.add(best["id"])
+            del remaining_tasks[best["id"]]
+
         return result
 
     def build_full_schedule(self) -> ScheduleResult:
@@ -478,7 +478,31 @@ class SmartScheduler:
             candidates = [st for st in candidates if st.task.get("category","General") in allowed_cats]
 
         if profile.limit_tasks_enabled:
-            candidates = candidates[:profile.max_tasks_per_day_cfg]
+            # نمی‌تونیم صرفاً اول لیست رو برداریم — باید dependency رو هم در نظر بگیریم
+            # یعنی اگه تسک A پیش‌نیاز B هست، A باید در candidates باشه حتی اگه score پایین‌تری داشته باشه
+            cat_order_map = self._get_cat_order_map()
+            done_ids_now  = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+            selected: list = []
+            selected_ids: set = set()
+            for st in candidates:
+                if len(selected) >= profile.max_tasks_per_day_cfg:
+                    break
+                selected.append(st)
+                selected_ids.add(st.task["id"])
+            # برای هر تسک انتخاب‌شده که blocked هست، پیش‌نیازش رو هم اضافه کن
+            # (از scored اصلی که ترتیب dependency داره)
+            extras = []
+            for st in selected:
+                if self._is_blocked(st.task, done_ids_now, cat_order_map):
+                    # پیدا کن blocker از candidates یا از کل scored
+                    for st2 in scored:
+                        if (st2.task["id"] not in selected_ids
+                                and st2.task.get("category") == st.task.get("category")
+                                and st2.task.get("order", 9999) < st.task.get("order", 9999)):
+                            if st2 not in extras:
+                                extras.append(st2)
+                                selected_ids.add(st2.task["id"])
+            candidates = extras + selected   # پیش‌نیازها اول
             
         if not candidates:
             return []
@@ -541,39 +565,70 @@ class SmartScheduler:
         max_consecutive: int,
     ) -> List[tuple]:
         """
-        Core interleaving algorithm.
+        Core interleaving algorithm — dependency-aware.
 
         Returns list of (task_id, duration_minutes) tuples.
 
         Rules (in priority order):
-        1. Never exceed max_consecutive slots on the same task in a row
-        2. When forced to switch, pick lowest switch-cost task:
-             same category  → cost 1  (minimal mental shift)
-             different cat  → cost 2
-             just switched  → cost 3  (avoid A→B→A ping-pong)
-        3. If only one task left, allow consecutive (no choice)
-        4. Always pick highest-score eligible task otherwise
-        5. Daily Arc: tasks scored highest go in first 40% of slots
-           (morning = peak cognitive load)
+        1. تسک‌هایی که پیش‌نیاز pending در همون کتگوری دارن SKIP می‌شن
+           تا پیش‌نیازشون در sequence قرار بگیره
+        2. Never exceed max_consecutive slots on the same task in a row
+        3. When forced to switch, pick lowest switch-cost task
+        4. Always pick highest-score eligible + unblocked task
         """
         # Build mutable budget copy
         remaining: Dict[str, int] = {tid: v for tid, v in budgets.items() if v > 0}
         task_map: Dict[str, ScoredTask] = {st.task["id"]: st for st in candidates}
 
+        # pre-compute: cat_order_map فقط از candidates (نه همه DB تسک‌ها)
+        # چون candidates ممکنه subset باشه، باید با DB چک کنیم
+        cat_order_map = self._get_cat_order_map()
+
+        # شامل done شده‌ها — برای چک dependency تسک‌هایی که done شدن block نمی‌کنن
+        done_ids = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+
         sequence: List[tuple] = []
+        # placed_ids: تسک‌هایی که حداقل یه slot در sequence دارن + done شده‌ها
+        # وقتی یه تسک کاملاً تموم می‌شه (remaining=0) به completed_ids اضافه می‌شه
+        completed_ids: set = set(done_ids)
+        # تسک‌هایی که حداقل شروع شدن (یه slot دارن)
+        started_ids: set   = set(done_ids)
+
         consecutive_count = 0
         last_task_id      = None
-        prev_task_id      = None   # for ping-pong detection
+        prev_task_id      = None
         total_cap         = cap
 
         while remaining and sum(remaining.values()) > 0 and total_cap > 0:
-            eligible = [tid for tid, r in remaining.items() if r > 0]
+            # eligible = تسک‌هایی که budget دارن و dependency‌شون رعایت شده
+            # dependency rule: تسک X در کتگوری C با order=N blocked هست
+            # اگه در cat_order_map[C] تسکی با order < N وجود داشته باشه
+            # که هنوز در completed_ids نیست
+            unblocked = []
+            blocked_ids_now = set()
+            for tid, rem in remaining.items():
+                if rem <= 0:
+                    continue
+                task_obj = task_map[tid].task
+                if self._is_blocked(task_obj, completed_ids, cat_order_map):
+                    blocked_ids_now.add(tid)
+                else:
+                    unblocked.append(tid)
+
+            if not unblocked:
+                # همه blocked — dependency cycle یا edge case
+                # fallback: اجازه بده blocked تسک‌ها هم بیان تا deadlock نشه
+                unblocked = [tid for tid, r in remaining.items() if r > 0]
+
+            eligible = unblocked
+
             if not eligible:
                 break
 
-            # Force switch if max_consecutive reached (unless only 1 task left)
+            # Force switch if max_consecutive reached (unless only 1 unblocked task left)
             must_switch = (consecutive_count >= max_consecutive
                            and last_task_id is not None
+                           and last_task_id in eligible
                            and len(eligible) > 1)
 
             if must_switch:
@@ -581,21 +636,19 @@ class SmartScheduler:
             else:
                 pool = eligible
 
-            # Score each candidate: primary=task score, tiebreak=switch cost
+            # Score each candidate
             def pick_score(tid: str) -> float:
                 st   = task_map[tid]
                 base = st.score
 
-                # switch cost به صورت نسبی (درصد از score) نه مقدار ثابت
-                # جلوگیری از اینکه penalty از score اصلی بزرگ‌تر بشه
                 if tid == last_task_id:
-                    switch_factor = 0.0        # ادامه همون تسک — بدون جریمه
+                    switch_factor = 0.0
                 elif tid == prev_task_id:
-                    switch_factor = 0.30       # ping-pong — جریمه بیشتر
+                    switch_factor = 0.30
                 elif last_task_id and task_map[last_task_id].task.get("category") == st.task.get("category"):
-                    switch_factor = 0.05       # کتگوری یکسان — جریمه خیلی کم
+                    switch_factor = 0.05
                 else:
-                    switch_factor = 0.10       # کتگوری متفاوت — جریمه کم
+                    switch_factor = 0.10
 
                 used_ratio = 1 - (total_cap / max(sum(budgets.values()), 1))
                 arc_bonus  = base * 0.15 if used_ratio < 0.4 else 0.0
@@ -608,25 +661,24 @@ class SmartScheduler:
             duration = min(work_slot, remaining[chosen], total_cap)
             if duration <= 0:
                 remaining.pop(chosen, None)
+                completed_ids.add(chosen)
                 continue
 
-            # ── Tail-merge: اگه باقیمانده بعد از این slot خیلی کمه،
-            # بجای یه slot ناقص جداگانه، همین slot رو یه کم بلندتر کن.
-            # threshold: کمتر از 40% یه slot کامل = ادغام
             tail_threshold = 15
             leftover = remaining[chosen] - duration
             if 0 < leftover <= tail_threshold:
                 duration += leftover
-                leftover  = 0
 
             sequence.append((chosen, duration))
             remaining[chosen] -= duration
+            started_ids.add(chosen)
+
             if remaining[chosen] <= 0:
                 del remaining[chosen]
+                completed_ids.add(chosen)   # ← کاملاً تموم شد، پیش‌نیاز بعدی unblock می‌شه
 
             total_cap -= duration
 
-            # Update consecutive tracking
             if chosen == last_task_id:
                 consecutive_count += 1
             else:
