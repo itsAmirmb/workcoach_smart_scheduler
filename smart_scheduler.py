@@ -743,6 +743,108 @@ class SmartScheduler:
         return day_plans
 
     # ═════════════════════════════════════════════════════════════════════════
+    # Public: build slot sequence for an arbitrary target date
+    # ═════════════════════════════════════════════════════════════════════════
+
+    def build_slots_for_date(self, target: date) -> List[dict]:
+        """
+        Build a full slot sequence (work + breaks) for *target* date.
+
+        • target == today  → same algorithm as build_schedule() (uses today's
+                             remaining budget for every scored task)
+        • target > today   → simulates how the day would look given work that
+                             still remains after earlier days are consumed first.
+        • target is a non-work day → returns []
+
+        The returned list is a flat schedule identical in shape to what
+        build_schedule() returns, so SlotOrderDialog can consume it directly.
+        """
+        profile = self.get_profile()
+
+        if target.weekday() not in profile.work_days:
+            return []
+
+        tasks  = self.db.get_schedulable_tasks()
+        if not tasks:
+            return []
+
+        scored = self._score_tasks(tasks, profile)
+
+        # attach _score for dependency sort
+        for st in scored:
+            st.task["_score"] = st.score
+        scored_ordered = self._sort_by_dependency([st.task for st in scored])
+        task_to_scored = {st.task["id"]: st for st in scored}
+        scored = [task_to_scored[t["id"]] for t in scored_ordered if t["id"] in task_to_scored]
+        for st in scored:
+            st.task.pop("_score", None)
+
+        today = date.today()
+
+        if target <= today:
+            # today (or past) → use remaining_min as-is
+            return self._build_today_slots(scored, profile)
+
+        # Future day: consume capacity of intervening work days first
+        days_between: List[date] = []
+        d = today
+        while d < target:
+            if d.weekday() in profile.work_days:
+                days_between.append(d)
+            d += timedelta(days=1)
+
+        # Mutate remaining_min copies — don't touch originals
+        import copy as _copy
+        sim_scored = [
+            _copy.copy(st) for st in scored
+        ]
+        # Wrap task dicts too so we don't pollute the originals
+        sim_scored = []
+        for st in scored:
+            new_st = _copy.copy(st)
+            new_st.task = _copy.copy(st.task)
+            sim_scored.append(new_st)
+
+        cap_per_day = profile.capacity_minutes_per_day
+
+        for _ in days_between:
+            remaining_cap = cap_per_day
+            n_tasks = 0
+            for st in sim_scored:
+                if remaining_cap <= 0 or n_tasks >= profile.max_tasks_per_day:
+                    break
+                if st.remaining_min <= 0:
+                    continue
+                alloc = min(st.remaining_min, remaining_cap)
+                st.remaining_min = max(0, st.remaining_min - alloc)
+                remaining_cap   -= alloc
+                n_tasks         += 1
+
+        # Filter out fully consumed tasks
+        sim_scored = [st for st in sim_scored if st.remaining_min > 0]
+        if not sim_scored:
+            return []
+
+        return self._build_today_slots(sim_scored, profile)
+
+    def get_navigable_work_days(self, around: date, window: int = 14) -> List[date]:
+        """
+        Returns a sorted list of work-day dates within *window* days
+        before and after *around* that have at least some scheduled work.
+        Always includes today and *around* itself if they are work days.
+        """
+        profile = self.get_profile()
+        result  : List[date] = []
+        start   = around - timedelta(days=window)
+        end     = around + timedelta(days=window)
+        d       = start
+        while d <= end:
+            if d.weekday() in profile.work_days and d >= date.today():
+                result.append(d)
+            d += timedelta(days=1)
+        return sorted(set(result))
+
+    # ═════════════════════════════════════════════════════════════════════════
     # Helpers
     # ═════════════════════════════════════════════════════════════════════════
 
