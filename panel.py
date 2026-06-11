@@ -47,8 +47,9 @@ class ManagementPanel(QMainWindow):
         self.db         = db
         Theme.apply(db)
         self.scheduler  = scheduler or SmartScheduler(db)
-        from debug_scheduler import dump_scheduler_debug
-        dump_scheduler_debug(self.db, self.scheduler)
+        if self.db.get_config().get("debug_enabled", False):
+            from debug_scheduler import dump_scheduler_debug
+            dump_scheduler_debug(self.db, self.scheduler)
         self.widget_ref = widget_ref
         self._group_widgets: list = []
         self._selected_ids: set = set()   # id تسک‌های انتخاب‌شده
@@ -1367,6 +1368,16 @@ class ManagementPanel(QMainWindow):
         form5.addRow("Smart estimation:", self.chk_learning)
         layout.addWidget(grp_misc)
 
+        # ── Developer / Debug ─────────────────────────────────────────────────
+        grp_debug = QGroupBox("🛠️ Developer"); form_dbg = QFormLayout(grp_debug)
+        self.chk_debug = QCheckBox("Write scheduler debug file on panel open")
+        self.chk_debug.setChecked(cfg.get("debug_enabled", False))
+        info_dbg = QLabel("When enabled, a debug_scheduler_*.txt file is saved next to the data folder each time the panel opens.")
+        info_dbg.setObjectName("info"); info_dbg.setWordWrap(True)
+        form_dbg.addRow("Debug logging:", self.chk_debug)
+        form_dbg.addRow("", info_dbg)
+        layout.addWidget(grp_debug)
+
         btn_s = QPushButton("💾 Save Settings")
         btn_s.setObjectName("btn_primary")
         btn_s.clicked.connect(self._save_settings)
@@ -1440,6 +1451,7 @@ class ManagementPanel(QMainWindow):
             wait_before_alarm=self.spin_wait.value(),
             alarm_loop_delay=self.spin_delay.value(),
             learning_enabled=self.chk_learning.isChecked(),
+            debug_enabled=self.chk_debug.isChecked(),
             reward_on_long_break = self.chk_reward.isChecked(),
             reward_folder        = self.edit_reward_folder.text().strip(),
             **sound_updates,
