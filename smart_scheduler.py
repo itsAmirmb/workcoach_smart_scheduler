@@ -55,6 +55,10 @@ class UserProfile:
     max_tasks_per_day_cfg:  int   = 3
     limit_cats_enabled:     bool  = False
     max_categories_per_day: int   = 2
+    min_distinct_tasks_enabled: bool = False
+    min_distinct_tasks:         int  = 2
+    min_distinct_cats_enabled:  bool = False
+    min_distinct_cats:          int  = 2
 
     @property
     def max_tasks_per_day(self) -> int:
@@ -130,6 +134,10 @@ class SmartScheduler:
             max_tasks_per_day_cfg   = cfg.get("max_tasks_per_day_cfg",  3),
             limit_cats_enabled      = cfg.get("limit_cats_enabled",     False),
             max_categories_per_day  = cfg.get("max_categories_per_day", 2),
+            min_distinct_tasks_enabled = cfg.get("min_distinct_tasks_enabled", False),
+            min_distinct_tasks         = cfg.get("min_distinct_tasks",         2),
+            min_distinct_cats_enabled  = cfg.get("min_distinct_cats_enabled",  False),
+            min_distinct_cats          = cfg.get("min_distinct_cats",          2),
         )
 
     def save_profile(self, profile: UserProfile):
@@ -151,6 +159,10 @@ class SmartScheduler:
             max_tasks_per_day_cfg   = profile.max_tasks_per_day_cfg,
             limit_cats_enabled      = profile.limit_cats_enabled,
             max_categories_per_day  = profile.max_categories_per_day,
+            min_distinct_tasks_enabled = profile.min_distinct_tasks_enabled,
+            min_distinct_tasks         = profile.min_distinct_tasks,
+            min_distinct_cats_enabled  = profile.min_distinct_cats_enabled,
+            min_distinct_cats          = profile.min_distinct_cats,
         )
 
     def _get_cat_order_map(self) -> Dict[str, Dict[str, int]]:
@@ -418,7 +430,8 @@ class SmartScheduler:
     # Step 3 — Build Today's Slot Sequence
     # ═════════════════════════════════════════════════════════════════════════
 
-    def _build_today_slots(self, scored: List[ScoredTask], profile: UserProfile) -> List[dict]:
+    def _build_today_slots(self, scored: List[ScoredTask], profile: UserProfile,
+                           done_ids_override: "set | None" = None) -> List[dict]:
         """
         Context-Switching aware slot builder.
 
@@ -470,31 +483,39 @@ class SmartScheduler:
         else:  # "free"
             candidates = list(scored)
 
-        # ── Step 2: اعمال limit های مستقل ────────────────────────────────────────
+        # ── Step 2: enforce diversity constraints (min AND max) ──────────────────
+        #   2a. Cat MAX  — drop lowest-score cats above the cap
+        #   2b. Task MAX — keep top-N, preserve dependencies
+        #   2c. Task MIN — pull extras if fewer than min_distinct_tasks selected
+        #   2d. Cat  MIN — pull one task per missing cat if fewer than min_distinct_cats
+        # All floors are best-effort: silently skip if the DB has fewer than requested.
+
+        cat_order_map = self._get_cat_order_map()
+        done_ids_now  = (done_ids_override
+                         if done_ids_override is not None
+                         else {t["id"] for t in self.db.get_all_tasks()
+                               if t.get("status") == "done"})
+
+        # 2a — Category MAX
         if profile.limit_cats_enabled:
-            groups     = _group_by_cat(candidates)
+            groups      = _group_by_cat(candidates)
             sorted_cats = sorted(groups, key=lambda c: groups[c][0].score, reverse=True)
             allowed_cats = set(sorted_cats[:profile.max_categories_per_day])
-            candidates = [st for st in candidates if st.task.get("category","General") in allowed_cats]
+            candidates   = [st for st in candidates
+                            if st.task.get("category", "General") in allowed_cats]
 
+        # 2b — Task MAX (with dependency preservation)
         if profile.limit_tasks_enabled:
-            # نمی‌تونیم صرفاً اول لیست رو برداریم — باید dependency رو هم در نظر بگیریم
-            # یعنی اگه تسک A پیش‌نیاز B هست، A باید در candidates باشه حتی اگه score پایین‌تری داشته باشه
-            cat_order_map = self._get_cat_order_map()
-            done_ids_now  = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
-            selected: list = []
+            selected: list    = []
             selected_ids: set = set()
             for st in candidates:
                 if len(selected) >= profile.max_tasks_per_day_cfg:
                     break
                 selected.append(st)
                 selected_ids.add(st.task["id"])
-            # برای هر تسک انتخاب‌شده که blocked هست، پیش‌نیازش رو هم اضافه کن
-            # (از scored اصلی که ترتیب dependency داره)
-            extras = []
+            extras: list = []
             for st in selected:
                 if self._is_blocked(st.task, done_ids_now, cat_order_map):
-                    # پیدا کن blocker از candidates یا از کل scored
                     for st2 in scored:
                         if (st2.task["id"] not in selected_ids
                                 and st2.task.get("category") == st.task.get("category")
@@ -502,7 +523,80 @@ class SmartScheduler:
                             if st2 not in extras:
                                 extras.append(st2)
                                 selected_ids.add(st2.task["id"])
-            candidates = extras + selected   # پیش‌نیازها اول
+            candidates = extras + selected
+
+        # 2c — Task MIN floor
+        avail_task_count = len(scored)
+        current_task_ids = {st.task["id"] for st in candidates}
+        current_cats     = {st.task.get("category", "General") for st in candidates}
+
+        if (profile.min_distinct_tasks_enabled
+                and avail_task_count >= profile.min_distinct_tasks
+                and len(current_task_ids) < profile.min_distinct_tasks):
+            allowed_extra_cats = (
+                current_cats.copy() if profile.limit_cats_enabled else None
+            )
+            for st in scored:
+                if len(current_task_ids) >= profile.min_distinct_tasks:
+                    break
+                if st.task["id"] in current_task_ids:
+                    continue
+                if (allowed_extra_cats is not None
+                        and st.task.get("category", "General") not in allowed_extra_cats):
+                    continue
+                if self._is_blocked(st.task, done_ids_now, cat_order_map):
+                    for st2 in scored:
+                        if (st2.task["id"] not in current_task_ids
+                                and st2.task.get("category") == st.task.get("category")
+                                and st2.task.get("order", 9999) < st.task.get("order", 9999)):
+                            candidates.append(st2)
+                            current_task_ids.add(st2.task["id"])
+                            current_cats.add(st2.task.get("category", "General"))
+                            break
+                    else:
+                        continue
+                candidates.append(st)
+                current_task_ids.add(st.task["id"])
+                current_cats.add(st.task.get("category", "General"))
+
+        # 2d — Category MIN floor
+        avail_cats      = {st.task.get("category", "General") for st in scored}
+        avail_cat_count = len(avail_cats)
+
+        if (profile.min_distinct_cats_enabled
+                and avail_cat_count >= profile.min_distinct_cats
+                and len(current_cats) < profile.min_distinct_cats):
+            missing_cats = sorted(
+                [c for c in avail_cats if c not in current_cats],
+                key=lambda c: max(
+                    (st.score for st in scored
+                     if st.task.get("category", "General") == c), default=0
+                ),
+                reverse=True
+            )
+            for cat in missing_cats:
+                if len(current_cats) >= profile.min_distinct_cats:
+                    break
+                for st in scored:
+                    if st.task.get("category", "General") != cat:
+                        continue
+                    if st.task["id"] in current_task_ids:
+                        continue
+                    if self._is_blocked(st.task, done_ids_now, cat_order_map):
+                        for st2 in scored:
+                            if (st2.task["id"] not in current_task_ids
+                                    and st2.task.get("category") == cat
+                                    and st2.task.get("order", 9999) < st.task.get("order", 9999)):
+                                candidates.append(st2)
+                                current_task_ids.add(st2.task["id"])
+                                current_cats.add(cat)
+                                break
+                        else:
+                            continue
+                    candidates.append(st)
+                    current_task_ids.add(st.task["id"])
+                    current_cats.add(cat)
+                    break
             
         if not candidates:
             return []
@@ -513,7 +607,8 @@ class SmartScheduler:
             budgets[st.task["id"]] = min(st.remaining_min, cap_remaining)
 
         # Build interleaved work-slot sequence
-        sequence     = self._interleave_tasks(candidates, budgets, work_slot, cap_remaining, max_consec)
+        sequence     = self._interleave_tasks(candidates, budgets, work_slot, cap_remaining, max_consec,
+                                              done_ids_override=done_ids_now)
 
         # Now build final slot list with breaks inserted
         slots      = []
@@ -563,6 +658,7 @@ class SmartScheduler:
         work_slot: int,
         cap: int,
         max_consecutive: int,
+        done_ids_override: "set | None" = None,
     ) -> List[tuple]:
         """
         Core interleaving algorithm — dependency-aware.
@@ -585,7 +681,10 @@ class SmartScheduler:
         cat_order_map = self._get_cat_order_map()
 
         # شامل done شده‌ها — برای چک dependency تسک‌هایی که done شدن block نمی‌کنن
-        done_ids = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+        done_ids = (done_ids_override
+                    if done_ids_override is not None
+                    else {t["id"] for t in self.db.get_all_tasks()
+                          if t.get("status") == "done"})
 
         sequence: List[tuple] = []
         # placed_ids: تسک‌هایی که حداقل یه slot در sequence دارن + done شده‌ها
@@ -692,52 +791,155 @@ class SmartScheduler:
     def _build_day_plans(self, scored: List[ScoredTask], profile: UserProfile) -> List[DayPlan]:
         """
         Projects work across future working days.
-        Each day gets up to variety_level tasks and capacity_minutes work.
+        Respects the same min/max task and category constraints as _build_today_slots.
         """
-        today     = date.today()
-        task_queue = [(st.task.copy(), st.remaining_min) for st in scored]
-        day_plans  = []
-        max_days   = 30   # look-ahead limit
+        today      = date.today()
+        # task_queue: list of [ScoredTask, remaining_min] — mutable remaining
+        import copy as _copy
+        task_queue = [[_copy.copy(st), st.remaining_min] for st in scored]
+        for entry in task_queue:
+            entry[0].task = _copy.copy(entry[0].task)
 
-        d = today
-        for _ in range(max_days):
+        day_plans = []
+        max_days  = 100
+        cat_order_map = self._get_cat_order_map()
+        # done_ids_sim: کپی قابل تغییر — وقتی تسکی تموم میشه اضافه میشه
+        done_ids      = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+
+        d           = today
+        work_days_scheduled = 0
+        while work_days_scheduled < max_days:
             if not task_queue:
                 break
             if d.weekday() not in profile.work_days:
                 d += timedelta(days=1)
                 continue
+            work_days_scheduled += 1
 
-            plan    = DayPlan(date=d)
-            cap     = profile.capacity_minutes_per_day
-            n_tasks = 0
+            # ── Select candidates for this day (mirrors _build_today_slots Step 2) ──
+            all_available = [entry[0] for entry in task_queue if entry[1] > 0]
 
-            for idx, (task, rem) in enumerate(task_queue):
-                if cap <= 0 or n_tasks >= profile.max_tasks_per_day:
+            # 2a — Cat MAX
+            if profile.limit_cats_enabled:
+                def _grp(lst):
+                    g = {}
+                    for st in lst:
+                        g.setdefault(st.task.get("category", "General"), []).append(st)
+                    return g
+                grps = _grp(all_available)
+                sorted_cats = sorted(grps, key=lambda c: grps[c][0].score, reverse=True)
+                allowed = set(sorted_cats[:profile.max_categories_per_day])
+                all_available = [st for st in all_available
+                                 if st.task.get("category", "General") in allowed]
+
+            # 2b — Task MAX (with dependency preservation)
+            day_candidates: list    = []
+            day_ids:         set    = set()
+            if profile.limit_tasks_enabled:
+                for st in all_available:
+                    if len(day_candidates) >= profile.max_tasks_per_day_cfg:
+                        break
+                    day_candidates.append(st)
+                    day_ids.add(st.task["id"])
+                # pull in blockers
+                extras = []
+                for st in day_candidates:
+                    if self._is_blocked(st.task, done_ids, cat_order_map):
+                        for st2 in [e[0] for e in task_queue if e[1] > 0]:
+                            if (st2.task["id"] not in day_ids
+                                    and st2.task.get("category") == st.task.get("category")
+                                    and st2.task.get("order", 9999) < st.task.get("order", 9999)):
+                                if st2 not in extras:
+                                    extras.append(st2)
+                                    day_ids.add(st2.task["id"])
+                day_candidates = extras + day_candidates
+            else:
+                day_candidates = list(all_available)
+                day_ids = {st.task["id"] for st in day_candidates}
+
+            # 2c — Task MIN floor
+            avail_count  = sum(1 for e in task_queue if e[1] > 0)
+            current_cats = {st.task.get("category", "General") for st in day_candidates}
+            if (profile.min_distinct_tasks_enabled
+                    and avail_count >= profile.min_distinct_tasks
+                    and len(day_ids) < profile.min_distinct_tasks):
+                for entry in task_queue:
+                    if len(day_ids) >= profile.min_distinct_tasks:
+                        break
+                    if entry[1] <= 0:
+                        continue
+                    st = entry[0]
+                    if st.task["id"] in day_ids:
+                        continue
+                    day_candidates.append(st)
+                    day_ids.add(st.task["id"])
+                    current_cats.add(st.task.get("category", "General"))
+
+            # 2d — Cat MIN floor
+            all_cats = {e[0].task.get("category", "General") for e in task_queue if e[1] > 0}
+            if (profile.min_distinct_cats_enabled
+                    and len(all_cats) >= profile.min_distinct_cats
+                    and len(current_cats) < profile.min_distinct_cats):
+                missing = [c for c in all_cats if c not in current_cats]
+                for cat in missing:
+                    if len(current_cats) >= profile.min_distinct_cats:
+                        break
+                    for entry in task_queue:
+                        st = entry[0]
+                        if st.task.get("category", "General") == cat \
+                                and st.task["id"] not in day_ids and entry[1] > 0:
+                            day_candidates.append(st)
+                            day_ids.add(st.task["id"])
+                            current_cats.add(cat)
+                            break
+
+            # ── Build day plan from selected candidates ────────────────────────
+            plan = DayPlan(date=d)
+            cap  = profile.capacity_minutes_per_day
+
+            # build a lookup: task_id → remaining in this session
+            rem_map = {entry[0].task["id"]: entry[1] for entry in task_queue}
+
+            for st in day_candidates:
+                if cap <= 0:
                     break
-
-                alloc = min(rem, cap)
+                tid = st.task["id"]
+                rem = rem_map.get(tid, 0)
+                if rem <= 0:
+                    continue
+                alloc   = min(rem, cap)
                 n_slots = max(1, math.ceil(alloc / profile.work_slot_min))
                 for i in range(n_slots):
-                    dur = min(profile.work_slot_min, rem - i * profile.work_slot_min, cap)
+                    dur = min(profile.work_slot_min,
+                              rem - i * profile.work_slot_min, cap)
                     if dur <= 0:
                         break
                     plan.slots.append({
                         "type":       "work",
-                        "task_id":    task["id"],
-                        "task_title": task["title"],
+                        "task_id":    tid,
+                        "task_title": st.task["title"],
                         "duration":   max(1, dur),
                     })
                     plan.work_min += dur
                     cap           -= dur
 
-                if task["id"] not in plan.task_ids:
-                    plan.task_ids.append(task["id"])
-                task_queue[idx] = (task, rem - alloc)
-                n_tasks += 1
+                if tid not in plan.task_ids:
+                    plan.task_ids.append(tid)
+                rem_map[tid] = rem - alloc
 
-            # Remove fully allocated tasks
-            task_queue = [(t, r) for t, r in task_queue if r > 0]
-            day_plans.append(plan)
+            # Write back consumed minutes to task_queue
+            for entry in task_queue:
+                tid = entry[0].task["id"]
+                if tid in rem_map:
+                    entry[1] = rem_map[tid]
+
+            # Remove fully allocated tasks + آپدیت done_ids برای dependency صحیح روزهای بعد
+            newly_done = {e[0].task["id"] for e in task_queue if e[1] <= 0}
+            done_ids |= newly_done
+            task_queue = [e for e in task_queue if e[1] > 0]
+
+            if plan.work_min > 0:
+                day_plans.append(plan)
             d += timedelta(days=1)
 
         return day_plans
@@ -748,29 +950,21 @@ class SmartScheduler:
 
     def build_slots_for_date(self, target: date) -> List[dict]:
         """
-        Build a full slot sequence (work + breaks) for *target* date.
-
-        • target == today  → same algorithm as build_schedule() (uses today's
-                             remaining budget for every scored task)
-        • target > today   → simulates how the day would look given work that
-                             still remains after earlier days are consumed first.
-        • target is a non-work day → returns []
-
-        The returned list is a flat schedule identical in shape to what
-        build_schedule() returns, so SlotOrderDialog can consume it directly.
+        Build a full slot sequence for *target* date.
+        • today      → same as build_schedule()
+        • future day → simulates each intervening work day with the same
+                       min/max/mode constraints as _build_day_plans, so the
+                       remaining pool for target is realistic.
+        • non-work day → returns []
         """
         profile = self.get_profile()
-
         if target.weekday() not in profile.work_days:
             return []
-
-        tasks  = self.db.get_schedulable_tasks()
+        tasks = self.db.get_schedulable_tasks()
         if not tasks:
             return []
 
         scored = self._score_tasks(tasks, profile)
-
-        # attach _score for dependency sort
         for st in scored:
             st.task["_score"] = st.score
         scored_ordered = self._sort_by_dependency([st.task for st in scored])
@@ -780,66 +974,132 @@ class SmartScheduler:
             st.task.pop("_score", None)
 
         today = date.today()
-
         if target <= today:
-            # today (or past) → use remaining_min as-is
             return self._build_today_slots(scored, profile)
 
-        # Future day: consume capacity of intervening work days first
-        days_between: List[date] = []
-        d = today
-        while d < target:
-            if d.weekday() in profile.work_days:
-                days_between.append(d)
-            d += timedelta(days=1)
-
-        # Mutate remaining_min copies — don't touch originals
+        # ── Simulate intervening days with full constraint logic ──────────────
         import copy as _copy
-        sim_scored = [
-            _copy.copy(st) for st in scored
-        ]
-        # Wrap task dicts too so we don't pollute the originals
+
+        # Deep-copy the scored list so we don't mutate originals
         sim_scored = []
         for st in scored:
-            new_st = _copy.copy(st)
-            new_st.task = _copy.copy(st.task)
-            sim_scored.append(new_st)
+            ns = _copy.copy(st)
+            ns.task = _copy.copy(st.task)
+            sim_scored.append(ns)
 
-        cap_per_day = profile.capacity_minutes_per_day
+        cat_order_map = self._get_cat_order_map()
+        # done_ids_sim: کپی قابل تغییر — در طول simulation آپدیت می‌شه
+        done_ids_sim  = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
 
-        for _ in days_between:
-            remaining_cap = cap_per_day
-            n_tasks = 0
-            for st in sim_scored:
-                if remaining_cap <= 0 or n_tasks >= profile.max_tasks_per_day:
+        d = today
+        while d < target:
+            if d.weekday() not in profile.work_days:
+                d += timedelta(days=1)
+                continue
+
+            available = [st for st in sim_scored if st.remaining_min > 0]
+            if not available:
+                break
+
+            # ── Apply same Step-2 constraints as _build_today_slots ───────────
+            # 2a — Cat MAX
+            if profile.limit_cats_enabled:
+                def _grp(lst):
+                    g = {}
+                    for s in lst:
+                        g.setdefault(s.task.get("category", "General"), []).append(s)
+                    return g
+                grps = _grp(available)
+                s_cats = sorted(grps, key=lambda c: grps[c][0].score, reverse=True)
+                allowed = set(s_cats[:profile.max_categories_per_day])
+                available = [s for s in available
+                             if s.task.get("category", "General") in allowed]
+
+            # 2b — Task MAX
+            day_pool: list = []
+            day_ids:  set  = set()
+            if profile.limit_tasks_enabled:
+                for st in available:
+                    if len(day_pool) >= profile.max_tasks_per_day_cfg:
+                        break
+                    day_pool.append(st); day_ids.add(st.task["id"])
+                extras = []
+                for st in day_pool:
+                    if self._is_blocked(st.task, done_ids_sim, cat_order_map):
+                        for st2 in sim_scored:
+                            if (st2.task["id"] not in day_ids
+                                    and st2.remaining_min > 0
+                                    and st2.task.get("category") == st.task.get("category")
+                                    and st2.task.get("order", 9999) < st.task.get("order", 9999)):
+                                extras.append(st2); day_ids.add(st2.task["id"]); break
+                day_pool = extras + day_pool
+            else:
+                day_pool = list(available)
+                day_ids  = {st.task["id"] for st in day_pool}
+
+            # 2c — Task MIN
+            cur_cats = {st.task.get("category", "General") for st in day_pool}
+            avail_count = sum(1 for st in sim_scored if st.remaining_min > 0)
+            if (profile.min_distinct_tasks_enabled
+                    and avail_count >= profile.min_distinct_tasks
+                    and len(day_ids) < profile.min_distinct_tasks):
+                for st in sim_scored:
+                    if len(day_ids) >= profile.min_distinct_tasks:
+                        break
+                    if st.task["id"] not in day_ids and st.remaining_min > 0:
+                        day_pool.append(st)
+                        day_ids.add(st.task["id"])
+                        cur_cats.add(st.task.get("category", "General"))
+
+            # 2d — Cat MIN
+            all_cats = {st.task.get("category", "General")
+                        for st in sim_scored if st.remaining_min > 0}
+            if (profile.min_distinct_cats_enabled
+                    and len(all_cats) >= profile.min_distinct_cats
+                    and len(cur_cats) < profile.min_distinct_cats):
+                for cat in all_cats - cur_cats:
+                    if len(cur_cats) >= profile.min_distinct_cats:
+                        break
+                    for st in sim_scored:
+                        if (st.task.get("category", "General") == cat
+                                and st.task["id"] not in day_ids
+                                and st.remaining_min > 0):
+                            day_pool.append(st)
+                            day_ids.add(st.task["id"])
+                            cur_cats.add(cat)
+                            break
+
+            # ── Consume capacity for this simulated day ───────────────────────
+            cap = profile.capacity_minutes_per_day
+            for st in day_pool:
+                if cap <= 0:
                     break
-                if st.remaining_min <= 0:
-                    continue
-                alloc = min(st.remaining_min, remaining_cap)
+                alloc = min(st.remaining_min, cap)
                 st.remaining_min = max(0, st.remaining_min - alloc)
-                remaining_cap   -= alloc
-                n_tasks         += 1
+                cap -= alloc
+                # اگه تسک کاملاً تموم شد، به done_ids_sim اضافه کن
+                # تا dependency check روزهای بعد درست باشه
+                if st.remaining_min <= 0:
+                    done_ids_sim.add(st.task["id"])
 
-        # Filter out fully consumed tasks
-        sim_scored = [st for st in sim_scored if st.remaining_min > 0]
-        if not sim_scored:
+            d += timedelta(days=1)
+
+        # ── Build slots for target day with whatever is left ──────────────────
+        remaining = [st for st in sim_scored if st.remaining_min > 0]
+        if not remaining:
             return []
-
-        return self._build_today_slots(sim_scored, profile)
+        # مرتب‌سازی بر اساس score (نه ترتیب اولیه)
+        remaining.sort(key=lambda s: s.score, reverse=True)
+        return self._build_today_slots(remaining, profile, done_ids_override=done_ids_sim)
 
     def get_navigable_work_days(self, around: date, window: int = 14) -> List[date]:
-        """
-        Returns a sorted list of work-day dates within *window* days
-        before and after *around* that have at least some scheduled work.
-        Always includes today and *around* itself if they are work days.
-        """
+        """Returns sorted work-day dates within *window* days after *around*."""
         profile = self.get_profile()
-        result  : List[date] = []
-        start   = around - timedelta(days=window)
-        end     = around + timedelta(days=window)
-        d       = start
+        result: List[date] = []
+        d = around
+        end = around + timedelta(days=window)
         while d <= end:
-            if d.weekday() in profile.work_days and d >= date.today():
+            if d.weekday() in profile.work_days:
                 result.append(d)
             d += timedelta(days=1)
         return sorted(set(result))

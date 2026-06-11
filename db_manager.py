@@ -48,6 +48,11 @@ DEFAULT_CONFIG = {
     "reward_folder":          "",          # خالی = غیرفعال
     "reward_on_long_break":   True,
     "setup_completed" : False,
+    # Task selection diversity constraints
+    "min_distinct_tasks_enabled": False,
+    "min_distinct_tasks":         2,
+    "min_distinct_cats_enabled":  False,
+    "min_distinct_cats":          2,
 }
 
 

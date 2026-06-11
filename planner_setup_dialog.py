@@ -127,7 +127,6 @@ class PlannerSetupDialog(BaseDialog):
         for rb in (self.radio_score, self.radio_balanced, self.radio_free):
             sel_layout.addWidget(rb)
 
-        
         self._mode_group = QButtonGroup(self)
         self._mode_group.addButton(self.radio_score,    0)
         self._mode_group.addButton(self.radio_balanced, 1)
@@ -140,31 +139,99 @@ class PlannerSetupDialog(BaseDialog):
         mode_info.setObjectName("info"); mode_info.setWordWrap(True)
         sel_layout.addWidget(mode_info)
 
-        sel_layout.addSpacing(8)
+        # ── separator ──────────────────────────────────────────────────────
+        sep1 = QFrame(); sep1.setFrameShape(QFrame.HLine)
+        sep1.setStyleSheet(f"color:{Theme.color('border')};")
+        sel_layout.addWidget(sep1)
 
-        # --- Task limit ---
-        task_limit_row = QHBoxLayout()
-        self.chk_limit_tasks = QCheckBox("Limit tasks per day")
+        # ── counts from DB (computed at populate time) ─────────────────────
+        # stored as labels so _populate() can refresh them
+        self._lbl_avail_tasks = QLabel("")   # e.g. "7 tasks available"
+        self._lbl_avail_cats  = QLabel("")   # e.g. "3 categories available"
+        for lbl in (self._lbl_avail_tasks, self._lbl_avail_cats):
+            lbl.setObjectName("info")
+            lbl.setStyleSheet(f"color:{Theme.color('text_sub')};font-size:11px;")
+
+        sel_layout.addWidget(self._lbl_avail_tasks)
+        sel_layout.addWidget(self._lbl_avail_cats)
+
+        # ── separator ──────────────────────────────────────────────────────
+        sep2 = QFrame(); sep2.setFrameShape(QFrame.HLine)
+        sep2.setStyleSheet(f"color:{Theme.color('border')};")
+        sel_layout.addWidget(sep2)
+
+        # ── MAX task limit ─────────────────────────────────────────────────
+        task_max_row = QHBoxLayout()
+        self.chk_limit_tasks = QCheckBox("Max tasks per day")
         self.spin_max_tasks  = QSpinBox()
         self.spin_max_tasks.setRange(1, 20); self.spin_max_tasks.setSuffix(" tasks")
-        self.spin_max_tasks.setToolTip("Max number of distinct tasks scheduled in a single day.")
+        self.spin_max_tasks.setToolTip("Hard cap: no more than N distinct tasks in one day.")
         self.chk_limit_tasks.toggled.connect(self.spin_max_tasks.setEnabled)
-        task_limit_row.addWidget(self.chk_limit_tasks)
-        task_limit_row.addWidget(self.spin_max_tasks)
-        task_limit_row.addStretch()
-        sel_layout.addLayout(task_limit_row)
+        task_max_row.addWidget(self.chk_limit_tasks)
+        task_max_row.addWidget(self.spin_max_tasks)
+        task_max_row.addStretch()
+        sel_layout.addLayout(task_max_row)
 
-        # --- Category limit ---
-        cat_limit_row = QHBoxLayout()
-        self.chk_limit_cats = QCheckBox("Limit categories per day")
+        # ── MIN task floor ─────────────────────────────────────────────────
+        task_min_row = QHBoxLayout()
+        self.chk_min_tasks  = QCheckBox("Min distinct tasks per day")
+        self.spin_min_tasks = QSpinBox()
+        self.spin_min_tasks.setRange(2, 20); self.spin_min_tasks.setSuffix(" tasks")
+        self.spin_min_tasks.setToolTip(
+            "If at least this many different tasks exist, the scheduler\n"
+            "guarantees they all appear — no single-task days.\n"
+            "Silently ignored when fewer tasks are available."
+        )
+        self.chk_min_tasks.toggled.connect(self.spin_min_tasks.setEnabled)
+        task_min_row.addWidget(self.chk_min_tasks)
+        task_min_row.addWidget(self.spin_min_tasks)
+        task_min_row.addStretch()
+        sel_layout.addLayout(task_min_row)
+
+        # ── MAX category limit ─────────────────────────────────────────────
+        cat_max_row = QHBoxLayout()
+        self.chk_limit_cats = QCheckBox("Max categories per day")
         self.spin_max_cats  = QSpinBox()
         self.spin_max_cats.setRange(1, 10); self.spin_max_cats.setSuffix(" categories")
-        self.spin_max_cats.setToolTip("After selecting tasks, drop any category beyond this limit.")
+        self.spin_max_cats.setToolTip("Hard cap: drop lowest-score categories beyond this limit.")
         self.chk_limit_cats.toggled.connect(self.spin_max_cats.setEnabled)
-        cat_limit_row.addWidget(self.chk_limit_cats)
-        cat_limit_row.addWidget(self.spin_max_cats)
-        cat_limit_row.addStretch()
-        sel_layout.addLayout(cat_limit_row)
+        cat_max_row.addWidget(self.chk_limit_cats)
+        cat_max_row.addWidget(self.spin_max_cats)
+        cat_max_row.addStretch()
+        sel_layout.addLayout(cat_max_row)
+
+        # ── MIN category floor ─────────────────────────────────────────────
+        cat_min_row = QHBoxLayout()
+        self.chk_min_cats  = QCheckBox("Min distinct categories per day")
+        self.spin_min_cats = QSpinBox()
+        self.spin_min_cats.setRange(2, 10); self.spin_min_cats.setSuffix(" categories")
+        self.spin_min_cats.setToolTip(
+            "If at least this many different categories exist, each one\n"
+            "gets at least one task slot — no single-category days.\n"
+            "Silently ignored when fewer categories are available."
+        )
+        self.chk_min_cats.toggled.connect(self.spin_min_cats.setEnabled)
+        cat_min_row.addWidget(self.chk_min_cats)
+        cat_min_row.addWidget(self.spin_min_cats)
+        cat_min_row.addStretch()
+        sel_layout.addLayout(cat_min_row)
+
+        # conflict hint (shown dynamically when min > max)
+        self._lbl_conflict = QLabel("")
+        self._lbl_conflict.setObjectName("warn")
+        self._lbl_conflict.setWordWrap(True)
+        self._lbl_conflict.setVisible(False)
+        sel_layout.addWidget(self._lbl_conflict)
+
+        # wire conflict check
+        for widget in (self.chk_limit_tasks, self.spin_max_tasks,
+                       self.chk_min_tasks,   self.spin_min_tasks,
+                       self.chk_limit_cats,  self.spin_max_cats,
+                       self.chk_min_cats,    self.spin_min_cats):
+            if isinstance(widget, QCheckBox):
+                widget.toggled.connect(self._check_conflicts)
+            else:
+                widget.valueChanged.connect(self._check_conflicts)
 
         form_layout.addWidget(grp_sel)
 
@@ -211,18 +278,24 @@ class PlannerSetupDialog(BaseDialog):
             "free":     self.radio_free,
         }
         _mode_map.get(p.selection_mode, self.radio_score).setChecked(True)
-        # Disconnect signal during populate to avoid setEnabled overriding setValue
-        self.chk_limit_tasks.toggled.disconnect()
-        self.chk_limit_tasks.setChecked(p.limit_tasks_enabled)
-        self.spin_max_tasks.setValue(p.max_tasks_per_day_cfg)
-        self.spin_max_tasks.setEnabled(p.limit_tasks_enabled)
-        self.chk_limit_tasks.toggled.connect(self.spin_max_tasks.setEnabled)
-        # Reconnect
-        self.chk_limit_cats.toggled.disconnect()
-        self.chk_limit_cats.setChecked(p.limit_cats_enabled)
-        self.spin_max_cats.setValue(p.max_categories_per_day)
-        self.spin_max_cats.setEnabled(p.limit_cats_enabled)
-        self.chk_limit_cats.toggled.connect(self.spin_max_cats.setEnabled)
+
+        # Disconnect signals during bulk populate to avoid side-effects
+        def _set_check_spin(chk, spin, enabled, value):
+            chk.toggled.disconnect()
+            chk.setChecked(enabled)
+            spin.setValue(value)
+            spin.setEnabled(enabled)
+            chk.toggled.connect(spin.setEnabled)
+
+        _set_check_spin(self.chk_limit_tasks, self.spin_max_tasks,
+                        p.limit_tasks_enabled,    p.max_tasks_per_day_cfg)
+        _set_check_spin(self.chk_min_tasks,   self.spin_min_tasks,
+                        p.min_distinct_tasks_enabled, p.min_distinct_tasks)
+        _set_check_spin(self.chk_limit_cats,  self.spin_max_cats,
+                        p.limit_cats_enabled,     p.max_categories_per_day)
+        _set_check_spin(self.chk_min_cats,    self.spin_min_cats,
+                        p.min_distinct_cats_enabled,  p.min_distinct_cats)
+
         self.chk_sound.setChecked(p.sound_enabled)
         self.spin_opacity.setValue(p.widget_opacity)
         self.chk_learning.setChecked(p.learning_enabled)
@@ -230,37 +303,90 @@ class PlannerSetupDialog(BaseDialog):
             self.db.get_config().get("pause_reason_threshold_min", 5)
         )
 
+        # Live availability counts from DB
+        pending = self.db.get_schedulable_tasks()
+        n_tasks = len(pending)
+        n_cats  = len({t.get("category", "General") for t in pending})
+        self._lbl_avail_tasks.setText(
+            f"📋 {n_tasks} schedulable task{'s' if n_tasks != 1 else ''} currently pending"
+        )
+        self._lbl_avail_cats.setText(
+            f"📁 {n_cats} distinct categor{'ies' if n_cats != 1 else 'y'} in pending tasks"
+        )
+
+        self._check_conflicts()
+
+
+    def _check_conflicts(self):
+        """نمایش هشدار اگه min > max باشه برای tasks یا categories."""
+        msgs = []
+        if (self.chk_limit_tasks.isChecked() and self.chk_min_tasks.isChecked()
+                and self.spin_min_tasks.value() > self.spin_max_tasks.value()):
+            msgs.append(
+                f"⚠️ Min tasks ({self.spin_min_tasks.value()}) "
+                f"> Max tasks ({self.spin_max_tasks.value()}). "
+                "Min will be capped at Max when saving."
+            )
+        if (self.chk_limit_cats.isChecked() and self.chk_min_cats.isChecked()
+                and self.spin_min_cats.value() > self.spin_max_cats.value()):
+            msgs.append(
+                f"⚠️ Min categories ({self.spin_min_cats.value()}) "
+                f"> Max categories ({self.spin_max_cats.value()}). "
+                "Min will be capped at Max when saving."
+            )
+        if msgs:
+            self._lbl_conflict.setText("\n".join(msgs))
+            self._lbl_conflict.setVisible(True)
+        else:
+            self._lbl_conflict.setVisible(False)
 
     def _save(self):
         work_days = [d for d, chk in self.day_checks.items() if chk.isChecked()]
         if not work_days:
             work_days = [0, 1, 2, 3, 4]
 
+        # Enforce min ≤ max when both constraints are active
+        min_tasks_val = self.spin_min_tasks.value()
+        max_tasks_val = self.spin_max_tasks.value()
+        if (self.chk_min_tasks.isChecked() and self.chk_limit_tasks.isChecked()
+                and min_tasks_val > max_tasks_val):
+            min_tasks_val = max_tasks_val
+
+        min_cats_val = self.spin_min_cats.value()
+        max_cats_val = self.spin_max_cats.value()
+        if (self.chk_min_cats.isChecked() and self.chk_limit_cats.isChecked()
+                and min_cats_val > max_cats_val):
+            min_cats_val = max_cats_val
+
         profile = UserProfile(
-            work_hours_per_day = self.spin_hours.value(),
-            work_start_hour    = self.spin_start.value(),
-            work_days          = work_days,
-            short_break_min    = self.spin_short_brk.value(),
-            long_break_min     = self.spin_long_brk.value(),
-            work_slot_min      = self.spin_work_slot.value(),
-            slots_before_long  = self.spin_long_after.value(),
+            work_hours_per_day     = self.spin_hours.value(),
+            work_start_hour        = self.spin_start.value(),
+            work_days              = work_days,
+            short_break_min        = self.spin_short_brk.value(),
+            long_break_min         = self.spin_long_brk.value(),
+            work_slot_min          = self.spin_work_slot.value(),
+            slots_before_long      = self.spin_long_after.value(),
             max_consecutive_slots  = self.spin_max_consec.value(),
-            sound_enabled      = self.chk_sound.isChecked(),
-            widget_opacity     = self.spin_opacity.value(),
-            learning_enabled   = self.chk_learning.isChecked(),
+            sound_enabled          = self.chk_sound.isChecked(),
+            widget_opacity         = self.spin_opacity.value(),
+            learning_enabled       = self.chk_learning.isChecked(),
             selection_mode         = ("balanced" if self.radio_balanced.isChecked()
-                          else "free" if self.radio_free.isChecked()
-                          else "score"),
-            limit_tasks_enabled    = self.chk_limit_tasks.isChecked(),
-            max_tasks_per_day_cfg  = self.spin_max_tasks.value(),
-            limit_cats_enabled     = self.chk_limit_cats.isChecked(),
-            max_categories_per_day = self.spin_max_cats.value(),
+                                      else "free" if self.radio_free.isChecked()
+                                      else "score"),
+            limit_tasks_enabled        = self.chk_limit_tasks.isChecked(),
+            max_tasks_per_day_cfg      = max_tasks_val,
+            limit_cats_enabled         = self.chk_limit_cats.isChecked(),
+            max_categories_per_day     = max_cats_val,
+            min_distinct_tasks_enabled = self.chk_min_tasks.isChecked(),
+            min_distinct_tasks         = min_tasks_val,
+            min_distinct_cats_enabled  = self.chk_min_cats.isChecked(),
+            min_distinct_cats          = min_cats_val,
         )
         self.scheduler.save_profile(profile)
         self.db.update_config(
-            pause_reason_threshold_min=self.spin_pause_threshold.value(), setup_completed=True
+            pause_reason_threshold_min=self.spin_pause_threshold.value(),
+            setup_completed=True
         )
-
         self.accept()
 
 

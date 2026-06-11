@@ -47,6 +47,8 @@ class ManagementPanel(QMainWindow):
         self.db         = db
         Theme.apply(db)
         self.scheduler  = scheduler or SmartScheduler(db)
+        from debug_scheduler import dump_scheduler_debug
+        dump_scheduler_debug(self.db, self.scheduler)
         self.widget_ref = widget_ref
         self._group_widgets: list = []
         self._selected_ids: set = set()   # id تسک‌های انتخاب‌شده
@@ -157,9 +159,6 @@ class ManagementPanel(QMainWindow):
         self.bulk_bar = self._build_bulk_bar()
         outer.addWidget(self.bulk_bar)
         self.bulk_bar.setVisible(False)   # اول مخفیه
-
-        self.lbl_overview = QLabel(""); self.lbl_overview.setObjectName("overview_bar")
-        outer.addWidget(self.lbl_overview)
         # ── نوار عملیات گروهی ────────────────────────────────────────────────end
 
 
@@ -702,6 +701,20 @@ class ManagementPanel(QMainWindow):
             lbl = QLabel("No work days to plan."); lbl.setObjectName("sub")
             cl.addWidget(lbl)
         else:
+            # ── خلاصه آماری بالای day plan ──────────────────────────────────
+            total_days  = len(self._analysis_result.day_plans)
+            total_tasks = len(self._analysis_result.scored_tasks)
+            total_rem   = sum(s.remaining_min for s in self._analysis_result.scored_tasks)
+            th, tm      = divmod(total_rem, 60)
+            summary_lbl = QLabel(
+                f"📊 {total_tasks} task(s)  ·  {th}h {tm}m remaining  ·  spread over {total_days} work day(s)"
+            )
+            summary_lbl.setStyleSheet(
+                f"font-size:12px;color:{Theme.color('text_sub')};background:transparent;"
+                f"padding:4px 0;"
+            )
+            cl.addWidget(summary_lbl)
+
             max_min = max((dp.work_min for dp in self._analysis_result.day_plans), default=1)
             for dp in self._analysis_result.day_plans:
                 card = QFrame(); card.setObjectName("day_card")
@@ -833,18 +846,121 @@ class ManagementPanel(QMainWindow):
         from planner_setup_dialog import PlannerSetupDialog
         PlannerSetupDialog(self.db, parent=self).exec_()
 
+    def _write_debug_log(self, profile):
+        import os, traceback
+        log_path = os.path.join(os.path.expanduser("~"), "workcoach_debug.txt")
+        try:
+            result      = self.scheduler.build_full_schedule()
+            all_tasks   = self.db.get_schedulable_tasks()
+            navigable   = self.scheduler.get_navigable_work_days(
+                __import__("datetime").date.today(), window=30
+            )
+
+            lines = []
+            sep   = "=" * 70
+
+            # ── Profile / Constraints ─────────────────────────────────────────
+            lines += [sep, "WORKCOACH DEBUG LOG", sep, ""]
+            lines += ["── ACTIVE CONSTRAINTS ──────────────────────────────────────────"]
+            lines += [f"  selection_mode          : {profile.selection_mode}"]
+            lines += [f"  limit_tasks_enabled     : {profile.limit_tasks_enabled}  (max {profile.max_tasks_per_day_cfg})"]
+            lines += [f"  min_distinct_tasks      : {profile.min_distinct_tasks_enabled}  (min {profile.min_distinct_tasks})"]
+            lines += [f"  limit_cats_enabled      : {profile.limit_cats_enabled}  (max {profile.max_categories_per_day})"]
+            lines += [f"  min_distinct_cats       : {profile.min_distinct_cats_enabled}  (min {profile.min_distinct_cats})"]
+            lines += [f"  capacity_min/day        : {profile.capacity_minutes_per_day}"]
+            lines += [f"  work_slot_min           : {profile.work_slot_min}"]
+            lines += [""]
+
+            # ── All schedulable tasks ─────────────────────────────────────────
+            lines += ["── ALL SCHEDULABLE TASKS ───────────────────────────────────────"]
+            for t in all_tasks:
+                rem  = t.get("remaining_minutes") or t.get("estimated_minutes", 0)
+                lines += [
+                    f"  [{t['id'][:8]}]  {t['title'][:40]:<40}"
+                    f"  cat={t.get('category','General'):<15}"
+                    f"  pri={t.get('priority',2)}"
+                    f"  rem={rem}min"
+                    f"  order={t.get('order','')}"
+                    f"  status={t.get('status','')}"
+                ]
+            lines += [""]
+
+            # ── Day Plan (Stats panel) ────────────────────────────────────────
+            lines += ["── DAY PLAN (Stats panel) ──────────────────────────────────────"]
+            for dp in result.day_plans:
+                task_names = []
+                seen = set()
+                for s in dp.slots:
+                    if s["type"] == "work" and s.get("task_id") not in seen:
+                        seen.add(s["task_id"])
+                        task_names.append(s["task_title"][:25])
+                lines += [
+                    f"  {dp.date}  ({dp.date.strftime('%a')})  "
+                    f"work={dp.work_min}min  tasks={len(dp.task_ids)}  "
+                    f"| {', '.join(task_names)}"
+                ]
+            lines += [""]
+
+            # ── Next-day slots (SlotOrderDialog) ─────────────────────────────
+            lines += ["── NEXT-DAY SLOTS (build_slots_for_date) ───────────────────────"]
+            for d in navigable[:15]:
+                try:
+                    slots  = self.scheduler.build_slots_for_date(d)
+                    works  = [s for s in slots if s["type"] == "work"]
+                    unique = list(dict.fromkeys(s["task_title"][:25] for s in works))
+                    lines += [
+                        f"  {d}  ({d.strftime('%a')})  "
+                        f"work_slots={len(works)}  tasks={len(unique)}"
+                        f"  | {', '.join(unique)}"
+                    ]
+                except Exception as e:
+                    lines += [f"  {d}  ERROR: {e}"]
+            lines += [""]
+
+            lines += [sep, "END OF LOG", sep]
+
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
+
+        except Exception:
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write("DEBUG LOG ERROR:\n")
+                f.write(traceback.format_exc())
+
     def _load_stats(self):
-        
-        self.lbl_workload.setText(self.scheduler.get_workload_message())
+        profile = self.scheduler.get_profile()
+
+        # ── Constraint summary ────────────────────────────────────────────────
+        parts: list = []
+        if profile.limit_tasks_enabled:
+            parts.append(f"Max {profile.max_tasks_per_day_cfg} tasks/day")
+        if profile.min_distinct_tasks_enabled:
+            parts.append(f"Min {profile.min_distinct_tasks} tasks/day")
+        if profile.limit_cats_enabled:
+            parts.append(f"Max {profile.max_categories_per_day} categories/day")
+        if profile.min_distinct_cats_enabled:
+            parts.append(f"Min {profile.min_distinct_cats} categories/day")
+        mode_label = {"score": "Score-first", "balanced": "Balanced", "free": "Free"}.get(
+            profile.selection_mode, profile.selection_mode
+        )
+        parts.append(f"Mode: {mode_label}")
+
+        workload_msg = self.scheduler.get_workload_message()
+        self.lbl_workload.setText("⚙️ " + "  ·  ".join(parts) + "\n" + workload_msg)
 
         feasibility = self.scheduler.deadline_feasibility()
         if not feasibility:
             self.deadline_table.setRowCount(0)
+            # still populate day plan / ranking with empty result
+            self._analysis_result = self.scheduler.build_full_schedule()
+            self._populate_dayplan()
+            self._populate_ranking()
             return
 
-        # دریافت اطلاعات برنامه روزانه
-        full_result = self.scheduler.build_full_schedule()
-        day_plans = full_result.day_plans
+        # دریافت اطلاعات برنامه روزانه — یک بار فراخوانی، همه‌جا استفاده
+        self._analysis_result = self.scheduler.build_full_schedule()
+        full_result  = self._analysis_result
+        day_plans    = full_result.day_plans
         scored_tasks = full_result.scored_tasks
 
         # آخرین روز برنامه ریزی شده برای هر task
@@ -965,7 +1081,6 @@ class ManagementPanel(QMainWindow):
             self.deadline_table.setItem(row, 6, warning_item)
 
         # self.deadline_table.resizeColumnsToContents()
-        self._analysis_result = self.scheduler.build_full_schedule()
         self._populate_dayplan()
         self._populate_ranking()
 
