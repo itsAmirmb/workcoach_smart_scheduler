@@ -315,7 +315,6 @@ class TaskRowWidget(QFrame):
             jalali_input = QLineEdit()
             jalali_input.setInputMask("9999/99/99  99:99")
             jalali_input.setText(_initial)
-            jalali_input.setToolTip("تاریخ شمسی — فقط اعداد را وارد کنید؛ / و : ثاثت هستند")
             vbox.addWidget(jalali_input)
 
             def _get_iso():
@@ -339,16 +338,17 @@ class TaskRowWidget(QFrame):
 
         # دکمه‌ها
         btn_row = QHBoxLayout()
-        btn_clear  = QPushButton("🗑 Clear")
-        btn_cancel = QPushButton("Cancel")
         btn_save   = QPushButton("💾 Save")
+        btn_cancel = QPushButton("Cancel")
+
         btn_save.setObjectName("btn_primary")
-        for b in (btn_clear, btn_cancel, btn_save):
+        for b in ( btn_cancel, btn_save):
             b.setFixedHeight(30)
-        btn_row.addWidget(btn_clear)
+        
         btn_row.addStretch()
-        btn_row.addWidget(btn_cancel)
         btn_row.addWidget(btn_save)
+        btn_row.addWidget(btn_cancel)
+        
         vbox.addLayout(btn_row)
 
         def _save():
@@ -365,7 +365,6 @@ class TaskRowWidget(QFrame):
 
         btn_save.clicked.connect(_save)
         btn_cancel.clicked.connect(dlg.reject)
-        btn_clear.clicked.connect(_clear)
 
         dlg.exec_()
 
@@ -906,9 +905,10 @@ class TaskDialog(BaseDialog):
 
 
         btn_row = QHBoxLayout()
-        btn_cancel = QPushButton("Cancel"); btn_cancel.clicked.connect(self.reject)
         btn_save   = QPushButton("💾 Save"); btn_save.setObjectName("btn_primary"); btn_save.clicked.connect(self._save)
-        btn_row.addWidget(btn_cancel); btn_row.addWidget(btn_save)
+        btn_save.setDefault(True)
+        btn_cancel = QPushButton("Cancel"); btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(btn_save); btn_row.addWidget(btn_cancel)
         layout.addRow(btn_row)
 
     def _populate(self):
