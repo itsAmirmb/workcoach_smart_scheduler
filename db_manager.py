@@ -69,6 +69,7 @@ class DatabaseManager:
         self.config_path   = self._dir / "config.json"
         self._init_files()
         self.event_logger = EventLogger(self._dir)
+        self._migrate_orders()
         
 
     def _init_files(self):
@@ -125,6 +126,43 @@ class DatabaseManager:
 
         if updated:
             self._write(self.config_path, cfg)
+
+    def _migrate_orders(self):
+        """
+        Migration یک‌بار اجرا: تسک‌هایی که order ندارن (None/0) یا
+        order تکراری دارن رو بر اساس order فعلی → priority → created_at
+        مرتب و fix می‌کنه. اگه همه کتگوری‌ها سالم بودن، هیچ write ای نمی‌زنه.
+        """
+        tasks = self.get_all_tasks()
+        cats: dict = {}
+        for t in tasks:
+            cat = t.get("category") or "General"
+            cats.setdefault(cat, []).append(t)
+
+        needs_write = False
+        for cat, cat_tasks in cats.items():
+            orders = [t.get("order") for t in cat_tasks]
+            has_none = any(o is None or o == 0 for o in orders)
+            has_dup  = len(set(o for o in orders if o)) != len([o for o in orders if o])
+            if not has_none and not has_dup:
+                continue  # این کتگوری سالمه
+
+            sorted_tasks = sorted(
+                cat_tasks,
+                key=lambda t: (
+                    t.get("order") or 9999,
+                    -t.get("priority", 2),
+                    t.get("created_at", ""),
+                )
+            )
+            id_to_order = {t["id"]: idx + 1 for idx, t in enumerate(sorted_tasks)}
+            for t in tasks:
+                if t["id"] in id_to_order:
+                    t["order"] = id_to_order[t["id"]]
+            needs_write = True
+
+        if needs_write:
+            self._write(self.tasks_path, tasks)
 
     @staticmethod
     def _read(path: Path):

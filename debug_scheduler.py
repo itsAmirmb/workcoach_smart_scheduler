@@ -8,7 +8,7 @@ debug_scheduler.py
     from debug_scheduler import dump_scheduler_debug
     dump_scheduler_debug(self.db, self.scheduler)
 
-یه فایل  debug_scheduler_<timestamp>.txt  کنار data/ می‌سازه.
+یه فایل  debug_scheduler_<timestamp>.txt  داخل  data/debug_logs/  می‌سازه.
 """
 
 from __future__ import annotations
@@ -53,9 +53,9 @@ def dump_scheduler_debug(db, scheduler, output_dir=None):
     if output_dir is None:
         try:
             from db_manager import DATA_DIR
-            output_dir = DATA_DIR.parent
+            output_dir = DATA_DIR.parent / "debug_logs"
         except Exception:
-            output_dir = Path(".")
+            output_dir = Path("debug_logs")
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 

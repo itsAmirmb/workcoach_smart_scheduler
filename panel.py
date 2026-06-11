@@ -188,7 +188,7 @@ class ManagementPanel(QMainWindow):
 
         btn_add.clicked.connect(lambda: self._open_add_dialog())
         btn_cat_mgr.clicked.connect(self._open_category_manager)
-        btn_refresh.clicked.connect(self._load_tasks)
+        btn_refresh.clicked.connect(self._refresh)
         btn_progress.clicked.connect(self._open_progress_edit)
         btn_expand.clicked.connect(lambda: [g.expand() for g in self._group_widgets])
         btn_collapse.clicked.connect(lambda: [g.collapse() for g in self._group_widgets])
@@ -461,6 +461,10 @@ class ManagementPanel(QMainWindow):
         for tid in list(self._selected_ids):
             self.db.delete_task(tid)
         self._clear_selection()
+
+    def _refresh(self):
+        self.db._migrate_orders()
+        self._load_tasks()
 
     def _load_tasks(self):
         self.setUpdatesEnabled(False)

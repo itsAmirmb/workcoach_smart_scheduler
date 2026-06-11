@@ -217,13 +217,9 @@ class TaskRowWidget(QFrame):
         btn_dup = _btn("📋", "Duplicate Task"); btn_dup.clicked.connect(lambda: self.panel._duplicate_task(tid))
         btn_col.addWidget(btn_dup)
 
-        # ── دکمه‌های جابجایی ترتیب ───────────────────────────────────────────
-        btn_up   = _btn("↑", "Move up (earlier in category)")
-        btn_down = _btn("↓", "Move down (later in category)")
-        btn_up.clicked.connect(lambda: self._move_order(-1))
-        btn_down.clicked.connect(lambda: self._move_order(+1))
-        btn_col.addWidget(btn_up)
-        btn_col.addWidget(btn_down)
+        btn_progress = _btn("📊", "Edit Progress")
+        btn_progress.clicked.connect(lambda: self._edit_progress_popup(task, tid))
+        btn_col.addWidget(btn_progress)
 
         if is_done:
             btn_rv = _btn("↩️","Revert to In Progress")
@@ -398,6 +394,18 @@ class TaskRowWidget(QFrame):
         # self.panel._load_tasks()
         # اما بهتر است سیگنال بدهیم. برای سادگی همان refresh کل.
         self.panel._load_tasks()   # یا فقط به‌روزرسانی همین ردیف
+
+    def _edit_progress_popup(self, task: dict, task_id: str):
+        from session_review import SessionReviewDialog
+        dlg = SessionReviewDialog(
+            self.panel.db,
+            worked_task_ids=[task_id],
+            parent=self,
+            title=f"📊 {task.get('title', '')[:40]}",
+            subtitle="Edit progress for this task",
+        )
+        dlg.exec_()
+        self.panel._load_tasks()
 
     def _on_select(self, checked: bool):
         tid = self.task["id"]
@@ -988,6 +996,7 @@ class TaskDialog(BaseDialog):
                     excluded=excluded,
                     order=order + (i - 1),  # هر کپی order جداگانه می‌گیره
                 )
+            self.db._migrate_orders()
         self.accept()
 
     def _apply_style(self):
