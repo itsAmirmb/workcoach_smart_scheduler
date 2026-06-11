@@ -751,7 +751,60 @@ class ManagementPanel(QMainWindow):
         tab_dayplan.setStyleSheet("background:transparent;")
         dp_layout = QVBoxLayout(tab_dayplan)
         dp_layout.setContentsMargins(16, 14, 16, 14)
-        dp_layout.setSpacing(0)
+        dp_layout.setSpacing(8)
+
+        # ── Controls ──────────────────────────────────────────────────────────
+        self._dayplan_advanced = False
+        self._dayplan_detailed = False
+
+        ctrl_row = QHBoxLayout()
+        ctrl_row.setSpacing(0)
+        ctrl_row.setContentsMargins(0, 0, 0, 0)
+
+        _seg_style = (
+            f"QPushButton{{border:1px solid {Theme.color('border')};"
+            f"background:{Theme.color('bg_surface0')};color:{Theme.color('text_sub')};"
+            f"padding:2px 14px;font-size:12px;}}"
+            f"QPushButton:checked{{background:{Theme.color('accent')};"
+            f"color:{Theme.color('bg_base')};border-color:{Theme.color('accent')};font-weight:bold;}}"
+        )
+        self._btn_dp_simple   = QPushButton("Simple")
+        self._btn_dp_advanced = QPushButton("Advanced")
+        for btn in (self._btn_dp_simple, self._btn_dp_advanced):
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(26)
+        self._btn_dp_simple.setStyleSheet(
+            _seg_style + "QPushButton{border-radius:5px 0 0 5px;}")
+        self._btn_dp_advanced.setStyleSheet(
+            _seg_style + "QPushButton{border-radius:0 5px 5px 0;border-left:none;}")
+        self._btn_dp_simple.setChecked(True)
+
+        self._chk_dp_detail = QCheckBox("Show detail slots")
+        self._chk_dp_detail.setStyleSheet(
+            f"color:{Theme.color('text_sub')};font-size:12px;background:transparent;")
+        self._chk_dp_detail.setCursor(Qt.PointingHandCursor)
+
+        def _switch_algo(advanced: bool):
+            self._dayplan_advanced = advanced
+            self._btn_dp_simple.setChecked(not advanced)
+            self._btn_dp_advanced.setChecked(advanced)
+            self._populate_dayplan()
+
+        def _toggle_detail(state):
+            self._dayplan_detailed = bool(state)
+            self._populate_dayplan()
+
+        self._btn_dp_simple.clicked.connect(lambda: _switch_algo(False))
+        self._btn_dp_advanced.clicked.connect(lambda: _switch_algo(True))
+        self._chk_dp_detail.stateChanged.connect(_toggle_detail)
+
+        ctrl_row.addWidget(self._btn_dp_simple)
+        ctrl_row.addWidget(self._btn_dp_advanced)
+        ctrl_row.addSpacing(16)
+        ctrl_row.addWidget(self._chk_dp_detail)
+        ctrl_row.addStretch()
+        dp_layout.addLayout(ctrl_row)
 
         self._dayplan_scroll = QScrollArea()
         self._dayplan_scroll.setWidgetResizable(True)
@@ -783,68 +836,180 @@ class ManagementPanel(QMainWindow):
         return w
     
     def _populate_dayplan(self):
+        advanced = getattr(self, "_dayplan_advanced", False)
+        detailed = getattr(self, "_dayplan_detailed", False)
+
         container = QWidget(); container.setStyleSheet("background:transparent;")
         cl = QVBoxLayout(container); cl.setSpacing(10)
 
-        if not self._analysis_result.day_plans:
+        simple_plans = self._analysis_result.day_plans
+        if not simple_plans:
             lbl = QLabel("No work days to plan."); lbl.setObjectName("sub")
             cl.addWidget(lbl)
+            cl.addStretch()
+            self._dayplan_scroll.setWidget(container)
+            return
+
+        PRIORITY_COLORS = Theme.priority_colors()
+
+        # ── در حالت Advanced، کارت‌های روز رو از build_slots_for_date می‌سازیم ──
+        # ساختار: list of dict با کلیدهای date, slots, work_min, task_ids
+        if advanced:
+            day_cards = []
+            for dp in simple_plans:
+                try:
+                    slots = self.scheduler.build_slots_for_date(dp.date)
+                except Exception:
+                    slots = []
+                work_min  = sum(s["duration"] for s in slots if s.get("type") == "work")
+                task_ids  = list(dict.fromkeys(
+                    s["task_id"] for s in slots
+                    if s.get("type") == "work" and s.get("task_id")
+                ))
+                day_cards.append({
+                    "date":     dp.date,
+                    "slots":    slots,
+                    "work_min": work_min,
+                    "task_ids": task_ids,
+                })
         else:
-            # ── خلاصه آماری بالای day plan ──────────────────────────────────
-            total_days  = len(self._analysis_result.day_plans)
-            total_tasks = len(self._analysis_result.scored_tasks)
-            total_rem   = sum(s.remaining_min for s in self._analysis_result.scored_tasks)
-            th, tm      = divmod(total_rem, 60)
-            summary_lbl = QLabel(
-                f"📊 {total_tasks} task(s)  ·  {th}h {tm}m remaining  ·  spread over {total_days} work day(s)"
-            )
-            summary_lbl.setStyleSheet(
-                f"font-size:12px;color:{Theme.color('text_sub')};background:transparent;"
-                f"padding:4px 0;"
-            )
-            cl.addWidget(summary_lbl)
+            day_cards = [
+                {
+                    "date":     dp.date,
+                    "slots":    dp.slots,
+                    "work_min": dp.work_min,
+                    "task_ids": dp.task_ids,
+                }
+                for dp in simple_plans
+            ]
 
-            max_min = max((dp.work_min for dp in self._analysis_result.day_plans), default=1)
-            for dp in self._analysis_result.day_plans:
-                card = QFrame(); card.setObjectName("day_card")
-                cl2  = QVBoxLayout(card)
-                cl2.setContentsMargins(14, 10, 14, 10); cl2.setSpacing(6)
+        # ── خلاصه آماری ─────────────────────────────────────────────────────
+        total_days  = len(day_cards)
+        total_tasks = len(self._analysis_result.scored_tasks)
+        total_rem   = sum(s.remaining_min for s in self._analysis_result.scored_tasks)
+        th, tm      = divmod(total_rem, 60)
+        algo_label  = "Advanced" if advanced else "Simple"
+        summary_lbl = QLabel(
+            f"📊 {total_tasks} task(s)  ·  {th}h {tm}m remaining"
+            f"  ·  {total_days} work day(s)  ·  [{algo_label}]"
+        )
+        summary_lbl.setStyleSheet(
+            f"font-size:12px;color:{Theme.color('text_sub')};background:transparent;padding:4px 0;")
+        cl.addWidget(summary_lbl)
 
-                is_today = dp.date == date.today()
-                lbl_date = QLabel(
-                    f"📅 {dp.date.strftime('%A, %b %d')}" + (" — TODAY" if is_today else ""))
-                lbl_date.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('accent')};background:transparent;")
-                cl2.addWidget(lbl_date)
+        max_min = max((dc["work_min"] for dc in day_cards), default=1)
 
-                pb = QProgressBar()
-                pb.setRange(0, max(max_min, 1)); pb.setValue(dp.work_min)
-                pb.setTextVisible(False); pb.setFixedHeight(6)
-                cl2.addWidget(pb)
+        for dc in day_cards:
+            card = QFrame(); card.setObjectName("day_card")
+            cl2  = QVBoxLayout(card)
+            cl2.setContentsMargins(14, 10, 14, 10); cl2.setSpacing(6)
 
-                h, m = divmod(dp.work_min, 60)
-                lbl_s = QLabel(f"⏱ {h}h {m}m work  ·  📌 {len(dp.task_ids)} task(s)")
-                lbl_s.setStyleSheet(f"font-size:11px;color:{Theme.color('text_sub')};background:transparent;")
-                cl2.addWidget(lbl_s)
+            is_today = dc["date"] == date.today()
+            lbl_date = QLabel(
+                f"📅 {dc['date'].strftime('%A, %b %d')}" + (" — TODAY" if is_today else ""))
+            lbl_date.setStyleSheet(
+                f"font-size:13px;font-weight:bold;color:{Theme.color('accent')};background:transparent;")
+            cl2.addWidget(lbl_date)
 
-                names = []
+            pb = QProgressBar()
+            pb.setRange(0, max(max_min, 1)); pb.setValue(dc["work_min"])
+            pb.setTextVisible(False); pb.setFixedHeight(6)
+            cl2.addWidget(pb)
+
+            h, m = divmod(dc["work_min"], 60)
+            lbl_s = QLabel(f"⏱ {h}h {m}m work  ·  📌 {len(dc['task_ids'])} task(s)")
+            lbl_s.setStyleSheet(
+                f"font-size:11px;color:{Theme.color('text_sub')};background:transparent;")
+            cl2.addWidget(lbl_s)
+
+            slots = dc["slots"]
+
+            if not detailed:
+                # ── Overview: اسامی یونیک تسک‌ها ────────────────────────────
+                names    = []
                 seen_ids = set()
-                for s in dp.slots:
-                    if s["type"] == "work" and s.get("task_id") and s["task_id"] not in seen_ids:
+                for s in slots:
+                    if s.get("type") == "work" and s.get("task_id") and s["task_id"] not in seen_ids:
                         seen_ids.add(s["task_id"])
-                        # چک dependency
-                        task_obj = self.db.get_task_by_id(s["task_id"])
-                        blocker = self.db.get_blocking_task(task_obj) if task_obj else None
-                        order_str = f"#{task_obj.get('order', '')}" if task_obj and task_obj.get("order") else ""
-                        if blocker:
-                            names.append(f"{order_str} {s['task_title'][:20]} ⛓")
-                        else:
-                            names.append(f"{order_str} {s['task_title'][:20]}")
+                        task_obj  = self.db.get_task_by_id(s["task_id"])
+                        blocker   = self.db.get_blocking_task(task_obj) if task_obj else None
+                        order_str = (f"#{task_obj.get('order', '')}"
+                                     if task_obj and task_obj.get("order") else "")
+                        suffix    = " ⛓" if blocker else ""
+                        names.append(f"{order_str} {s['task_title'][:22]}{suffix}")
                 if names:
                     lbl_t = QLabel("  →  " + "  |  ".join(names))
-                    lbl_t.setStyleSheet(f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
+                    lbl_t.setStyleSheet(
+                        f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
                     cl2.addWidget(lbl_t)
 
-                cl.addWidget(card)
+            else:
+                # ── Detailed: همه اسلات‌ها ───────────────────────────────────
+                if not slots:
+                    lbl_na = QLabel("No slot data.")
+                    lbl_na.setStyleSheet(
+                        f"font-size:11px;color:{Theme.color('text_muted')};background:transparent;")
+                    cl2.addWidget(lbl_na)
+                else:
+                    sep = QFrame(); sep.setFrameShape(QFrame.HLine)
+                    sep.setStyleSheet(
+                        f"background:{Theme.color('border')};max-height:1px;border:none;")
+                    cl2.addWidget(sep)
+
+                    for idx, slot in enumerate(slots, 1):
+                        stype = slot.get("type", "work")
+                        row_w = QWidget(); row_w.setStyleSheet("background:transparent;")
+                        row_l = QHBoxLayout(row_w)
+                        row_l.setContentsMargins(0, 1, 0, 1); row_l.setSpacing(6)
+
+                        lbl_n = QLabel(f"{idx:>2}")
+                        lbl_n.setFixedWidth(22)
+                        lbl_n.setStyleSheet(
+                            f"font-size:10px;color:{Theme.color('text_muted')};background:transparent;")
+                        lbl_n.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                        row_l.addWidget(lbl_n)
+
+                        if stype == "work":
+                            pri    = slot.get("task_priority", 2)
+                            color  = PRIORITY_COLORS.get(pri, Theme.color("accent"))
+                            s_of_t = slot.get("slot_of_task", "")
+                            title  = slot.get("task_title", "")[:28]
+                            dur    = slot.get("duration", 0)
+
+                            lbl_icon = QLabel("🔨")
+                            lbl_icon.setStyleSheet("background:transparent;font-size:11px;")
+                            row_l.addWidget(lbl_icon)
+
+                            lbl_title = QLabel(title)
+                            lbl_title.setStyleSheet(
+                                f"font-size:11px;color:{Theme.color('text')};background:transparent;")
+                            row_l.addWidget(lbl_title, 1)
+
+                            if s_of_t:
+                                lbl_sot = QLabel(s_of_t)
+                                lbl_sot.setStyleSheet(
+                                    f"font-size:10px;color:{Theme.color('text_muted')};background:transparent;")
+                                row_l.addWidget(lbl_sot)
+
+                            lbl_dur = QLabel(f"{dur} min")
+                            lbl_dur.setStyleSheet(
+                                f"font-size:10px;color:{color};background:transparent;font-weight:bold;")
+                            lbl_dur.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                            row_l.addWidget(lbl_dur)
+
+                        else:
+                            is_long = stype == "long_break"
+                            icon    = "🛋" if is_long else "☕"
+                            label   = "Long Break" if is_long else "Short Break"
+                            clr     = Theme.color("peach") if is_long else Theme.color("text_muted")
+                            lbl_brk = QLabel(f"{icon} {label}  {slot.get('duration', 0)} min")
+                            lbl_brk.setStyleSheet(
+                                f"font-size:10px;color:{clr};background:transparent;")
+                            row_l.addWidget(lbl_brk, 1)
+
+                        cl2.addWidget(row_w)
+
+            cl.addWidget(card)
 
         cl.addStretch()
         self._dayplan_scroll.setWidget(container)
