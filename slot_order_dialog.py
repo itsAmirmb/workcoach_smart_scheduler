@@ -12,6 +12,7 @@ Changes v5:
 from __future__ import annotations
 import copy, random
 from datetime import date, timedelta
+from date_utils import fmt_day_header
 from typing import Dict, List, Optional
 
 from PyQt5.QtWidgets import (
@@ -162,10 +163,11 @@ class SlotRowWidget(QWidget):
 class DayNavBar(QWidget):
     """Prev ◀  |  [date label]  |  ▶ Next   — minimal, theme-aware."""
 
-    def __init__(self, current_date: date, work_days: List[date], parent=None):
+    def __init__(self, current_date: date, work_days: List[date], db=None, parent=None):
         super().__init__(parent)
         self._work_days = work_days
         self._current   = current_date
+        self._db        = db
         self._build()
 
     def _build(self):
@@ -213,15 +215,13 @@ class DayNavBar(QWidget):
 
     def _refresh_label(self):
         today = date.today()
+        day_str = fmt_day_header(self._db, self._current)
         if self._current == today:
-            label = f"📅  Today — {self._current.strftime('%A, %b %d')}"
+            label = f"📅  Today — {day_str}"
             color = Theme.color("accent")
         else:
             days_ahead = (self._current - today).days
-            label = (
-                f"📅  {self._current.strftime('%A, %b %d')}"
-                f"  (+{days_ahead}d)"
-            )
+            label = f"📅  {day_str}  (+{days_ahead}d)"
             color = Theme.color("text")
         self.lbl_date.setText(label)
         self.lbl_date.setStyleSheet(
@@ -371,7 +371,7 @@ class SlotOrderDialog(BaseDialog):
         main.addWidget(lbl_title)
 
         # ── Day navigation bar ────────────────────────────────────────────────
-        self.nav_bar = DayNavBar(self._active_date, self._work_days)
+        self.nav_bar = DayNavBar(self._active_date, self._work_days, db=self.engine.db)
         self.nav_bar.btn_prev.clicked.connect(self._nav_prev)
         self.nav_bar.btn_next.clicked.connect(self._nav_next)
         main.addWidget(self.nav_bar)

@@ -721,28 +721,41 @@ class TaskDialog(BaseDialog):
             self.inp_priority.addItem(v, k)
         self.inp_priority.setCurrentIndex(1)
 
+        from date_utils import is_jalali_enabled
+        self._use_jalali = is_jalali_enabled(self.db)
+
+        # ── Deadline widget — میلادی یا شمسی بسته به تنظیمات ──────────────────
         self.inp_deadline = QDateTimeEdit(QDateTime.currentDateTime())
-        self.inp_deadline.setDisplayFormat("yyyy/MM/dd  HH:mm"); self.inp_deadline.setCalendarPopup(True)
+        self.inp_deadline.setDisplayFormat("yyyy/MM/dd  HH:mm")
+        self.inp_deadline.setCalendarPopup(True)
 
-        # لیبل تبدیل شمسی (فقط وقتی calendar_type == jalali نشون داده میشه)
-        from date_utils import is_jalali_enabled, fmt_datetime as _fmt_dt
-        self._jalali_lbl = QLabel("")
-        self._jalali_lbl.setStyleSheet(f"color:{Theme.color('text_sub')};font-size:11px;background:transparent;")
-        self._jalali_lbl.setVisible(is_jalali_enabled(self.db))
+        # ── Jalali date picker (سه spinbox: سال / ماه / روز + ساعت:دقیقه) ───
+        self._jalali_row = QWidget()
+        _jl = QHBoxLayout(self._jalali_row)
+        _jl.setContentsMargins(0, 0, 0, 0); _jl.setSpacing(4)
 
-        def _update_jalali_lbl():
-            if is_jalali_enabled(self.db):
-                from datetime import datetime
-                dt = datetime(
-                    self.inp_deadline.dateTime().date().year(),
-                    self.inp_deadline.dateTime().date().month(),
-                    self.inp_deadline.dateTime().date().day(),
-                    self.inp_deadline.dateTime().time().hour(),
-                    self.inp_deadline.dateTime().time().minute(),
-                )
-                self._jalali_lbl.setText(f"🗓 {_fmt_dt(self.db, dt)}")
-        self.inp_deadline.dateTimeChanged.connect(lambda _: _update_jalali_lbl())
-        _update_jalali_lbl()
+        import jdatetime as _jdt
+        _jnow = _jdt.date.today()
+
+        self._sp_jy = QSpinBox(); self._sp_jy.setRange(1380, 1450); self._sp_jy.setValue(_jnow.year)
+        self._sp_jy.setSuffix("  "); self._sp_jy.setPrefix("سال ")
+        self._sp_jm = QSpinBox(); self._sp_jm.setRange(1, 12);     self._sp_jm.setValue(_jnow.month)
+        self._sp_jm.setSuffix("  "); self._sp_jm.setPrefix("ماه ")
+        self._sp_jd = QSpinBox(); self._sp_jd.setRange(1, 31);     self._sp_jd.setValue(_jnow.day)
+        self._sp_jd.setSuffix("  "); self._sp_jd.setPrefix("روز ")
+        self._sp_jh = QSpinBox(); self._sp_jh.setRange(0, 23);     self._sp_jh.setValue(23)
+        self._sp_jh.setSuffix(":"); self._sp_jh.setPrefix("")
+        self._sp_jmin = QSpinBox(); self._sp_jmin.setRange(0, 59); self._sp_jmin.setValue(59)
+        self._sp_jmin.setSuffix("  ")
+
+        for sp in (self._sp_jy, self._sp_jm, self._sp_jd, self._sp_jh, self._sp_jmin):
+            sp.setFixedWidth(84)
+            _jl.addWidget(sp)
+        _jl.addStretch()
+
+        # نمایش/پنهان کردن بر اساس حالت فعلی
+        self.inp_deadline.setVisible(not self._use_jalali)
+        self._jalali_row.setVisible(self._use_jalali)
 
         self.inp_category = QComboBox(); self.inp_category.setEditable(True)
         self.inp_category.setPlaceholderText("Select or type group name...")
@@ -772,7 +785,7 @@ class TaskDialog(BaseDialog):
         layout.addRow("Estimated *:",  self.inp_est)
         layout.addRow("Priority:",     self.inp_priority)
         layout.addRow("Deadline:",     self.inp_deadline)
-        layout.addRow("",              self._jalali_lbl)
+        layout.addRow("",              self._jalali_row)
         layout.addRow("Category:",     self.inp_category)
         layout.addRow("Order in cat:", self.spin_order)
         layout.addRow("Notes:",        self.inp_notes)
@@ -791,8 +804,20 @@ class TaskDialog(BaseDialog):
         self.inp_est.setValue(t.get("estimated_minutes",30))
         idx = self.inp_priority.findData(t.get("priority",2)); self.inp_priority.setCurrentIndex(idx)
         try:
-            dt = QDateTime.fromString(t["deadline"][:16],"yyyy-MM-ddTHH:mm")
-            self.inp_deadline.setDateTime(dt)
+            dl_str = t.get("deadline","")
+            if dl_str:
+                dt = QDateTime.fromString(dl_str[:16],"yyyy-MM-ddTHH:mm")
+                self.inp_deadline.setDateTime(dt)
+                if self._use_jalali:
+                    from datetime import datetime as _dt
+                    import jdatetime as _jdt
+                    greg = _dt.fromisoformat(dl_str[:16])
+                    jd = _jdt.date.fromgregorian(year=greg.year, month=greg.month, day=greg.day)
+                    self._sp_jy.setValue(jd.year)
+                    self._sp_jm.setValue(jd.month)
+                    self._sp_jd.setValue(jd.day)
+                    self._sp_jh.setValue(greg.hour)
+                    self._sp_jmin.setValue(greg.minute)
         except Exception: pass
         cat = t.get("category","General")
         ci  = self.inp_category.findText(cat)
@@ -815,7 +840,16 @@ class TaskDialog(BaseDialog):
             mb.setWindowTitle("Error"); mb.setText("Title cannot be empty"); mb.exec_()
             return
 
-        deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
+        if self._use_jalali:
+            try:
+                import jdatetime as _jdt
+                jd = _jdt.date(self._sp_jy.value(), self._sp_jm.value(), self._sp_jd.value())
+                gd = jd.togregorian()
+                deadline = f"{gd.year:04d}-{gd.month:02d}-{gd.day:02d}T{self._sp_jh.value():02d}:{self._sp_jmin.value():02d}:00"
+            except Exception:
+                deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
+        else:
+            deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
         priority = self.inp_priority.currentData()
         category = self.inp_category.currentText().strip() or "General"
         notes = self.inp_notes.toPlainText().strip()
