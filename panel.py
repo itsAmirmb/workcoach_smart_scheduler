@@ -205,6 +205,7 @@ class ManagementPanel(QMainWindow):
         outer.addWidget(self.lbl_overview)
 
         scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
+        self._task_scroll = scroll   # برای restore موقعیت اسکرول در _load_tasks
         self._groups_container = QWidget()
         self._groups_container.setStyleSheet("background:transparent;")
         self._groups_layout    = QVBoxLayout(self._groups_container)
@@ -461,8 +462,31 @@ class ManagementPanel(QMainWindow):
         self._clear_selection()
 
     def _load_tasks(self):
-        self.setUpdatesEnabled(False) 
-        
+        self.setUpdatesEnabled(False)
+
+        # ── ۱. ذخیره وضعیت collapse/expand هر کتگوری ────────────────────────
+        collapsed_cats: set[str] = set()
+        for gw in self._group_widgets:
+            if not gw._expanded:
+                collapsed_cats.add(gw.category)
+
+        # ── ۲. ذخیره anchor اسکرول: اولین کتگوری که در viewport دیده می‌شه ──
+        scroll_area = getattr(self, "_task_scroll", None)
+        scroll_val  = scroll_area.verticalScrollBar().value() if scroll_area else 0
+        # نام کتگوری که header آن در ناحیه قابل مشاهده است (anchor بصری)
+        _anchor_cat: str | None = None
+        _anchor_offset: int = 0   # فاصله بالای gw از بالای viewport
+        if scroll_area and self._group_widgets:
+            vp_top = scroll_val
+            container = self._groups_container
+            for gw in self._group_widgets:
+                from PyQt5.QtCore import QPoint
+                gw_y = gw.mapTo(container, QPoint(0, 0)).y()
+                if gw_y >= vp_top:
+                    _anchor_cat    = gw.category
+                    _anchor_offset = gw_y - vp_top
+                    break
+
         try:
             self._group_widgets.clear()
             while self._groups_layout.count() > 1:
@@ -533,7 +557,11 @@ class ManagementPanel(QMainWindow):
 
 
             ####################################
-                grp = CategoryGroupWidget(cat, sorted_tasks, self, accent_color=color)
+                # ── ۳. وضعیت expand/collapse رو مستقیم به constructor پاس می‌دیم
+                # تا ویجت از همان ابتدا در حالت درست ساخته شود و layout jump نداشته باشیم
+                is_expanded = cat not in collapsed_cats
+                grp = CategoryGroupWidget(cat, sorted_tasks, self, accent_color=color, expanded=is_expanded)
+
                 self._group_widgets.append(grp)
                 self._groups_layout.insertWidget(self._groups_layout.count()-1, grp)
 
@@ -557,9 +585,27 @@ class ManagementPanel(QMainWindow):
                 f"⏱ {rem_h}h {rem_m}m remaining  ·  🕒 {total_h}h {total_m}m total"
             )
         finally:
-            # ۲. فعال‌سازی مجدد رندر رابط کاربری در بلوک finally 
-            # این کار باعث می‌شود حتی در صورت بروز خطای احتمالی، UI قفل باقی نماند
+            # فعال‌سازی مجدد رندر رابط کاربری در بلوک finally
             self.setUpdatesEnabled(True)
+
+            # ── ۴. بازگرداندن موقعیت اسکرول (anchor-based) ──────────────────
+            # اگر یه کتگوری anchor داریم، scroll می‌کنیم تا همان کتگوری در همان offset دیده شه
+            # این روش وقتی category order عوض می‌شه هم درست کار می‌کنه
+            if scroll_area:
+                def _do_restore(sa=scroll_area, anchor=_anchor_cat, offset=_anchor_offset, fallback=scroll_val):
+                    # پیدا کردن گروه anchor در ویجت‌های جدید
+                    if anchor:
+                        container = self._groups_container
+                        for gw in self._group_widgets:
+                            if gw.category == anchor:
+                                from PyQt5.QtCore import QPoint
+                                gw_y = gw.mapTo(container, QPoint(0, 0)).y()
+                                sa.verticalScrollBar().setValue(max(0, gw_y - offset))
+                                return
+                    # fallback: pixel قبلی (برای حالتی که کتگوری حذف شده)
+                    if fallback > 0:
+                        sa.verticalScrollBar().setValue(fallback)
+                QTimer.singleShot(0, lambda: QTimer.singleShot(0, _do_restore))
     # ── Task actions ──────────────────────────────────────────────────────────
 
     def _open_add_dialog(self, preset_category:str=""):

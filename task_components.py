@@ -420,10 +420,12 @@ class CategoryGroupWidget(QWidget):
             row.chk_select.blockSignals(False)
         
         # به‌روزرسانی مجموعه انتخاب‌ها در پنل
-        self.panel._selected_ids.clear()
-        if selected:
-            for row in self._task_rows:
+        # فقط تسک‌های همین گروه رو add/remove می‌کنیم — گروه‌های دیگه دست نمی‌زنیم
+        for row in self._task_rows:
+            if selected:
                 self.panel._selected_ids.add(row.task["id"])
+            else:
+                self.panel._selected_ids.discard(row.task["id"])
         self.panel._update_bulk_bar()
         
         self._updating = False
@@ -823,6 +825,3 @@ class TaskDialog(BaseDialog):
 
     def _apply_style(self):
         self.setStyleSheet(Theme.get("dialog"))
-
-
-        
