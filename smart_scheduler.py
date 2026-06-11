@@ -615,15 +615,22 @@ class SmartScheduler:
         work_count = 0
         slot_index = 0
 
-        for task_id, duration in sequence:
+        # پیش‌محاسبه تعداد کل slot هر تسک و counter پیشرفت
+        task_total_slots: Dict[str, int] = {}
+        for tid, _ in sequence:
+            task_total_slots[tid] = task_total_slots.get(tid, 0) + 1
+        task_slot_counter: Dict[str, int] = {}  # شمارنده slot فعلی هر تسک
+
+        for seq_idx, (task_id, duration) in enumerate(sequence):
             # Find the ScoredTask
             st = next((s for s in candidates if s.task["id"] == task_id), None)
             if st is None:
                 continue
 
-            # Compute slot_of_task label
-            task_slots_before = sum(1 for (tid, _) in sequence[:sequence.index((task_id, duration))] if tid == task_id)
-            task_total = sum(1 for (tid, _) in sequence if tid == task_id)
+            # Compute slot_of_task label — counter-based (نه index-based)
+            task_slot_counter[task_id] = task_slot_counter.get(task_id, 0) + 1
+            task_slots_before = task_slot_counter[task_id]
+            task_total = task_total_slots[task_id]
 
             slots.append({
                 "type":          "work",
@@ -634,7 +641,7 @@ class SmartScheduler:
                 "deadline":      st.task.get("deadline", ""),
                 "duration":      duration,
                 "slot_index":    slot_index,
-                "slot_of_task":  f"{task_slots_before+1}/{task_total}",
+                "slot_of_task":  f"{task_slots_before}/{task_total}",
                 "score":         round(st.score, 2),
             })
             slot_index  += 1
@@ -987,7 +994,6 @@ class SmartScheduler:
             ns.task = _copy.copy(st.task)
             sim_scored.append(ns)
 
-        cat_order_map = self._get_cat_order_map()
         # done_ids_sim: کپی قابل تغییر — در طول simulation آپدیت می‌شه
         done_ids_sim  = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
 
@@ -1001,86 +1007,27 @@ class SmartScheduler:
             if not available:
                 break
 
-            # ── Apply same Step-2 constraints as _build_today_slots ───────────
-            # 2a — Cat MAX
-            if profile.limit_cats_enabled:
-                def _grp(lst):
-                    g = {}
-                    for s in lst:
-                        g.setdefault(s.task.get("category", "General"), []).append(s)
-                    return g
-                grps = _grp(available)
-                s_cats = sorted(grps, key=lambda c: grps[c][0].score, reverse=True)
-                allowed = set(s_cats[:profile.max_categories_per_day])
-                available = [s for s in available
-                             if s.task.get("category", "General") in allowed]
+            # ── از همان _build_today_slots برای simulation استفاده کن ──────────
+            # این تضمین می‌کنه مقدار مصرف‌شده در simulation دقیقاً مطابق
+            # رفتار واقعی هر روز هست (breaks، interleaving، diversity همه اعمال می‌شن)
+            day_slots = self._build_today_slots(
+                available, profile, done_ids_override=done_ids_sim
+            )
 
-            # 2b — Task MAX
-            day_pool: list = []
-            day_ids:  set  = set()
-            if profile.limit_tasks_enabled:
-                for st in available:
-                    if len(day_pool) >= profile.max_tasks_per_day_cfg:
-                        break
-                    day_pool.append(st); day_ids.add(st.task["id"])
-                extras = []
-                for st in day_pool:
-                    if self._is_blocked(st.task, done_ids_sim, cat_order_map):
-                        for st2 in sim_scored:
-                            if (st2.task["id"] not in day_ids
-                                    and st2.remaining_min > 0
-                                    and st2.task.get("category") == st.task.get("category")
-                                    and st2.task.get("order", 9999) < st.task.get("order", 9999)):
-                                extras.append(st2); day_ids.add(st2.task["id"]); break
-                day_pool = extras + day_pool
-            else:
-                day_pool = list(available)
-                day_ids  = {st.task["id"] for st in day_pool}
+            # از slot های برگشتی، مقدار مصرف‌شده هر تسک رو حساب کن
+            consumed: Dict[str, int] = {}
+            for slot in day_slots:
+                if slot.get("type") == "work":
+                    tid = slot["task_id"]
+                    consumed[tid] = consumed.get(tid, 0) + slot["duration"]
 
-            # 2c — Task MIN
-            cur_cats = {st.task.get("category", "General") for st in day_pool}
-            avail_count = sum(1 for st in sim_scored if st.remaining_min > 0)
-            if (profile.min_distinct_tasks_enabled
-                    and avail_count >= profile.min_distinct_tasks
-                    and len(day_ids) < profile.min_distinct_tasks):
-                for st in sim_scored:
-                    if len(day_ids) >= profile.min_distinct_tasks:
-                        break
-                    if st.task["id"] not in day_ids and st.remaining_min > 0:
-                        day_pool.append(st)
-                        day_ids.add(st.task["id"])
-                        cur_cats.add(st.task.get("category", "General"))
-
-            # 2d — Cat MIN
-            all_cats = {st.task.get("category", "General")
-                        for st in sim_scored if st.remaining_min > 0}
-            if (profile.min_distinct_cats_enabled
-                    and len(all_cats) >= profile.min_distinct_cats
-                    and len(cur_cats) < profile.min_distinct_cats):
-                for cat in all_cats - cur_cats:
-                    if len(cur_cats) >= profile.min_distinct_cats:
-                        break
-                    for st in sim_scored:
-                        if (st.task.get("category", "General") == cat
-                                and st.task["id"] not in day_ids
-                                and st.remaining_min > 0):
-                            day_pool.append(st)
-                            day_ids.add(st.task["id"])
-                            cur_cats.add(cat)
-                            break
-
-            # ── Consume capacity for this simulated day ───────────────────────
-            cap = profile.capacity_minutes_per_day
-            for st in day_pool:
-                if cap <= 0:
-                    break
-                alloc = min(st.remaining_min, cap)
-                st.remaining_min = max(0, st.remaining_min - alloc)
-                cap -= alloc
-                # اگه تسک کاملاً تموم شد، به done_ids_sim اضافه کن
-                # تا dependency check روزهای بعد درست باشه
-                if st.remaining_min <= 0:
-                    done_ids_sim.add(st.task["id"])
+            # remaining_min هر تسک رو آپدیت کن
+            for st in sim_scored:
+                tid = st.task["id"]
+                if tid in consumed:
+                    st.remaining_min = max(0, st.remaining_min - consumed[tid])
+                    if st.remaining_min <= 0:
+                        done_ids_sim.add(tid)
 
             d += timedelta(days=1)
 
