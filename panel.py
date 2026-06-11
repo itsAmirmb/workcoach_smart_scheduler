@@ -250,8 +250,11 @@ class ManagementPanel(QMainWindow):
             btn.clicked.connect(lambda _, m=mode: self._set_sort_mode(m))
             self._sort_btns[mode] = btn
             row.addWidget(btn)
-
+            
+        self._sort_bar = bar
         row.addStretch()
+
+
         return bar
 
     def _set_sort_mode(self, mode: str):
@@ -663,7 +666,8 @@ class ManagementPanel(QMainWindow):
         outer.setSpacing(0)
 
         # ── Toolbar (بالای همه تب‌ها، مشترک) ────────────────────────────────
-        toolbar_frame = QFrame()
+        self._stats_toolbar_frame = QFrame()
+        toolbar_frame = self._stats_toolbar_frame
         toolbar_frame.setStyleSheet(
             f"QFrame{{background:{Theme.color('bg_card_alt')};"
             f"border-bottom:1px solid {Theme.color('border')};padding:0px;}}"
@@ -683,7 +687,8 @@ class ManagementPanel(QMainWindow):
         outer.addWidget(toolbar_frame)
 
         # ── Vertical Tab Widget ───────────────────────────────────────────────
-        stats_tabs = QTabWidget()
+        self._stats_tabs = QTabWidget()
+        stats_tabs = self._stats_tabs
         stats_tabs.setTabPosition(QTabWidget.West)
         stats_tabs.setDocumentMode(True)
         stats_tabs.setStyleSheet(f"""
@@ -1650,6 +1655,7 @@ class ManagementPanel(QMainWindow):
         self._apply_style()
         self._load_tasks()     # ← رنگ کتگوری‌ها rebuild میشه
         self._load_stats()     # ← جدول deadline هم refresh میشه
+        
         if self.widget_ref:
             self.widget_ref._apply_style()
             self.widget_ref.update()
@@ -1777,3 +1783,39 @@ class ManagementPanel(QMainWindow):
         if hasattr(self, '_sort_btns'):
             for btn in self._sort_btns.values():
                 btn.setStyleSheet(sort_btn_base)
+
+        if hasattr(self, '_stats_toolbar_frame'):
+            self._stats_toolbar_frame.setStyleSheet(
+                f"QFrame{{background:{Theme.color('bg_card_alt')};"
+                f"border-bottom:1px solid {Theme.color('border')};padding:0px;}}"
+            )
+        # ── Sort bar frame ────────────────────────────────────────────────────
+        if hasattr(self, '_sort_bar'):
+            self._sort_bar.setStyleSheet(
+                f"QFrame#sort_bar{{background:{Theme.color('bg_card_alt')};"
+                f"border-radius:8px;border:1px solid {Theme.color('border')};padding:0px;}}"
+            )
+
+        # ── Stats vertical tabs ───────────────────────────────────────────────
+        if hasattr(self, '_stats_tabs'):
+            self._stats_tabs.setStyleSheet(f"""
+                QTabWidget::pane {{ border: none; background: transparent; }}
+                QTabBar::tab {{
+                    background: {Theme.color('bg_card_alt')};
+                    color: {Theme.color('text_sub')};
+                    border: none;
+                    border-right: 2px solid {Theme.color('border')};
+                    padding: 14px 10px; font-size: 12px;
+                    min-width: 36px; min-height: 70px;
+                }}
+                QTabBar::tab:selected {{
+                    background: {Theme.color('bg_surface1')};
+                    color: {Theme.color('accent')};
+                    border-right: 2px solid {Theme.color('accent')};
+                    font-weight: bold;
+                }}
+                QTabBar::tab:hover:!selected {{
+                    background: {Theme.color('bg_surface0')};
+                    color: {Theme.color('text')};
+                }}
+            """)
