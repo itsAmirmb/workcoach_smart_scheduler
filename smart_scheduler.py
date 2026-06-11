@@ -101,6 +101,18 @@ class ScheduleResult:
     feasibility_ok:   bool
 
 
+@dataclass
+class _SimState:
+    """
+    نتیجه simulation یکپارچه برای تمام روزهای آینده.
+    توسط _build_sim_state ساخته می‌شه و در build_slots_for_date /
+    build_slots_for_date_range مصرف می‌شه.
+    """
+    slots_by_date: Dict[date, List[dict]]  # روز → slot های نهایی
+    done_ids:      set                     # آی‌دی تسک‌های تموم‌شده
+    sim_scored:    list                    # List[ScoredTask] بعد از simulation
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Smart Scheduler
 # ─────────────────────────────────────────────────────────────────────────────
@@ -526,9 +538,13 @@ class SmartScheduler:
             candidates = extras + selected
 
         # 2c — Task MIN floor
+        # فقط اگه کمتر از min_distinct_tasks داریم تسک اضافه می‌کنیم،
+        # و هرگز از max_tasks_per_day_cfg تجاوز نمی‌کنیم (hard cap).
         avail_task_count = len(scored)
         current_task_ids = {st.task["id"] for st in candidates}
         current_cats     = {st.task.get("category", "General") for st in candidates}
+
+        hard_cap = profile.max_tasks_per_day_cfg if profile.limit_tasks_enabled else 99
 
         if (profile.min_distinct_tasks_enabled
                 and avail_task_count >= profile.min_distinct_tasks
@@ -538,6 +554,8 @@ class SmartScheduler:
             )
             for st in scored:
                 if len(current_task_ids) >= profile.min_distinct_tasks:
+                    break
+                if len(current_task_ids) >= hard_cap:
                     break
                 if st.task["id"] in current_task_ids:
                     continue
@@ -549,17 +567,20 @@ class SmartScheduler:
                         if (st2.task["id"] not in current_task_ids
                                 and st2.task.get("category") == st.task.get("category")
                                 and st2.task.get("order", 9999) < st.task.get("order", 9999)):
-                            candidates.append(st2)
-                            current_task_ids.add(st2.task["id"])
-                            current_cats.add(st2.task.get("category", "General"))
+                            if len(current_task_ids) < hard_cap:
+                                candidates.append(st2)
+                                current_task_ids.add(st2.task["id"])
+                                current_cats.add(st2.task.get("category", "General"))
                             break
                     else:
                         continue
-                candidates.append(st)
-                current_task_ids.add(st.task["id"])
-                current_cats.add(st.task.get("category", "General"))
+                if len(current_task_ids) < hard_cap:
+                    candidates.append(st)
+                    current_task_ids.add(st.task["id"])
+                    current_cats.add(st.task.get("category", "General"))
 
         # 2d — Category MIN floor
+        # همان منطق: hard_cap رعایت می‌شه.
         avail_cats      = {st.task.get("category", "General") for st in scored}
         avail_cat_count = len(avail_cats)
 
@@ -577,6 +598,8 @@ class SmartScheduler:
             for cat in missing_cats:
                 if len(current_cats) >= profile.min_distinct_cats:
                     break
+                if len(current_task_ids) >= hard_cap:
+                    break
                 for st in scored:
                     if st.task.get("category", "General") != cat:
                         continue
@@ -587,17 +610,18 @@ class SmartScheduler:
                             if (st2.task["id"] not in current_task_ids
                                     and st2.task.get("category") == cat
                                     and st2.task.get("order", 9999) < st.task.get("order", 9999)):
-                                candidates.append(st2)
-                                current_task_ids.add(st2.task["id"])
-                                current_cats.add(cat)
+                                if len(current_task_ids) < hard_cap:
+                                    candidates.append(st2)
+                                    current_task_ids.add(st2.task["id"])
+                                    current_cats.add(cat)
                                 break
                         else:
                             continue
-                    candidates.append(st)
-                    current_task_ids.add(st.task["id"])
-                    current_cats.add(cat)
+                    if len(current_task_ids) < hard_cap:
+                        candidates.append(st)
+                        current_task_ids.add(st.task["id"])
+                        current_cats.add(cat)
                     break
-            
         if not candidates:
             return []
 
@@ -770,9 +794,12 @@ class SmartScheduler:
                 completed_ids.add(chosen)
                 continue
 
+            # tail_threshold: اگه باقی‌مانده تسک کمتر از آستانه باشه،
+            # همون slot رو کمی بزرگ‌تر کن تا tail کوچک حذف بشه.
+            # شرط: نمی‌تونه از cap روز فراتر بره.
             tail_threshold = 15
             leftover = remaining[chosen] - duration
-            if 0 < leftover <= tail_threshold:
+            if 0 < leftover <= tail_threshold and duration + leftover <= total_cap:
                 duration += leftover
 
             sequence.append((chosen, duration))
@@ -955,21 +982,23 @@ class SmartScheduler:
     # Public: build slot sequence for an arbitrary target date
     # ═════════════════════════════════════════════════════════════════════════
 
-    def build_slots_for_date(self, target: date) -> List[dict]:
+    def _build_sim_state(self) -> "_SimState":
         """
-        Build a full slot sequence for *target* date.
-        • today      → same as build_schedule()
-        • future day → simulates each intervening work day with the same
-                       min/max/mode constraints as _build_day_plans, so the
-                       remaining pool for target is realistic.
-        • non-work day → returns []
+        یک بار simulation رو از امروز می‌سازه و نتیجه رو به عنوان
+        _SimState برمی‌گردونه. هر call به build_slots_for_date باید
+        از همین state استفاده کنه تا ghost-task نداشته باشیم.
+
+        _SimState شامل:
+          • sim_scored : List[ScoredTask]  — remaining_min هر تسک بعد از simulation
+          • done_ids   : set[str]          — آی‌دی تسک‌های تموم‌شده در simulation
+          • slots_by_date : Dict[date, List[dict]]  — slot های از پیش ساخته‌شده
         """
+        import copy as _copy
+
         profile = self.get_profile()
-        if target.weekday() not in profile.work_days:
-            return []
-        tasks = self.db.get_schedulable_tasks()
+        tasks   = self.db.get_schedulable_tasks()
         if not tasks:
-            return []
+            return _SimState({}, set(), [])
 
         scored = self._score_tasks(tasks, profile)
         for st in scored:
@@ -980,25 +1009,23 @@ class SmartScheduler:
         for st in scored:
             st.task.pop("_score", None)
 
-        today = date.today()
-        if target <= today:
-            return self._build_today_slots(scored, profile)
-
-        # ── Simulate intervening days with full constraint logic ──────────────
-        import copy as _copy
-
-        # Deep-copy the scored list so we don't mutate originals
-        sim_scored = []
+        # deep-copy برای simulation (originals دست‌نخورده می‌مونن)
+        sim_scored: list = []
         for st in scored:
-            ns = _copy.copy(st)
+            ns      = _copy.copy(st)
             ns.task = _copy.copy(st.task)
             sim_scored.append(ns)
 
-        # done_ids_sim: کپی قابل تغییر — در طول simulation آپدیت می‌شه
-        done_ids_sim  = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+        done_ids_sim = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+        slots_by_date: dict = {}
 
-        d = today
-        while d < target:
+        today = date.today()
+        d     = today
+
+        # simulation window: تا 120 روز آینده یا تا اتمام تسک‌ها
+        end_date = today + timedelta(days=120)
+
+        while d <= end_date:
             if d.weekday() not in profile.work_days:
                 d += timedelta(days=1)
                 continue
@@ -1007,21 +1034,29 @@ class SmartScheduler:
             if not available:
                 break
 
-            # ── از همان _build_today_slots برای simulation استفاده کن ──────────
-            # این تضمین می‌کنه مقدار مصرف‌شده در simulation دقیقاً مطابق
-            # رفتار واقعی هر روز هست (breaks، interleaving، diversity همه اعمال می‌شن)
+            # مرتب‌سازی بر اساس score برای اطمینان از determinism
+            available.sort(key=lambda s: s.score, reverse=True)
+
             day_slots = self._build_today_slots(
                 available, profile, done_ids_override=done_ids_sim
             )
 
-            # از slot های برگشتی، مقدار مصرف‌شده هر تسک رو حساب کن
+            # ذخیره slot های روز (برای target day استفاده می‌شه)
+            slots_by_date[d] = day_slots
+
+            # محاسبه مقدار مصرف‌شده هر تسک از روی slot های برگشتی
             consumed: Dict[str, int] = {}
             for slot in day_slots:
                 if slot.get("type") == "work":
                     tid = slot["task_id"]
                     consumed[tid] = consumed.get(tid, 0) + slot["duration"]
 
-            # remaining_min هر تسک رو آپدیت کن
+            # اگه هیچ تسکی مصرف نشد (edge case) از بی‌نهایت جلوگیری کن
+            if not consumed:
+                d += timedelta(days=1)
+                continue
+
+            # آپدیت remaining_min و done_ids_sim
             for st in sim_scored:
                 tid = st.task["id"]
                 if tid in consumed:
@@ -1031,13 +1066,79 @@ class SmartScheduler:
 
             d += timedelta(days=1)
 
-        # ── Build slots for target day with whatever is left ──────────────────
-        remaining = [st for st in sim_scored if st.remaining_min > 0]
-        if not remaining:
+        return _SimState(slots_by_date, done_ids_sim, sim_scored)
+
+    def build_slots_for_date(self, target: date) -> List[dict]:
+        """
+        Build a full slot sequence for *target* date.
+        • today      → same as build_schedule()
+        • future day → از simulation یکپارچه استفاده می‌کنه تا ghost-task نداشته باشیم.
+        • non-work day → returns []
+        """
+        profile = self.get_profile()
+        if target.weekday() not in profile.work_days:
             return []
-        # مرتب‌سازی بر اساس score (نه ترتیب اولیه)
-        remaining.sort(key=lambda s: s.score, reverse=True)
-        return self._build_today_slots(remaining, profile, done_ids_override=done_ids_sim)
+        tasks = self.db.get_schedulable_tasks()
+        if not tasks:
+            return []
+
+        today = date.today()
+        if target <= today:
+            scored = self._score_tasks(tasks, profile)
+            for st in scored:
+                st.task["_score"] = st.score
+            scored_ordered = self._sort_by_dependency([st.task for st in scored])
+            task_to_scored = {st.task["id"]: st for st in scored}
+            scored = [task_to_scored[t["id"]] for t in scored_ordered if t["id"] in task_to_scored]
+            for st in scored:
+                st.task.pop("_score", None)
+            return self._build_today_slots(scored, profile)
+
+        # برای روزهای آینده، simulation یکپارچه
+        sim = self._build_sim_state()
+        return sim.slots_by_date.get(target, [])
+
+    def build_slots_for_date_range(self, dates: List[date]) -> Dict[date, List[dict]]:
+        """
+        Efficient batch version: simulation فقط یک بار می‌سازه
+        و slot های تمام روزهای درخواستی رو برمی‌گردونه.
+
+        استفاده:
+            days  = scheduler.get_navigable_work_days(today, window=14)
+            slots = scheduler.build_slots_for_date_range(days)
+        """
+        profile = self.get_profile()
+        tasks   = self.db.get_schedulable_tasks()
+        if not tasks:
+            return {d: [] for d in dates}
+
+        today      = date.today()
+        work_dates = {d for d in dates if d.weekday() in profile.work_days}
+        result     = {d: [] for d in dates}
+
+        # امروز و گذشته رو جداگانه handle کن
+        today_dates   = {d for d in work_dates if d <= today}
+        future_dates  = {d for d in work_dates if d  > today}
+
+        if today_dates:
+            scored = self._score_tasks(tasks, profile)
+            for st in scored:
+                st.task["_score"] = st.score
+            scored_ordered = self._sort_by_dependency([st.task for st in scored])
+            task_to_scored = {st.task["id"]: st for st in scored}
+            scored = [task_to_scored[t["id"]] for t in scored_ordered if t["id"] in task_to_scored]
+            for st in scored:
+                st.task.pop("_score", None)
+            today_slots = self._build_today_slots(scored, profile)
+            for d in today_dates:
+                result[d] = today_slots
+
+        if future_dates:
+            sim = self._build_sim_state()
+            for d in future_dates:
+                result[d] = sim.slots_by_date.get(d, [])
+
+        return result
 
     def get_navigable_work_days(self, around: date, window: int = 14) -> List[date]:
         """Returns sorted work-day dates within *window* days after *around*."""
