@@ -59,6 +59,7 @@ class UserProfile:
     min_distinct_tasks:         int  = 2
     min_distinct_cats_enabled:  bool = False
     min_distinct_cats:          int  = 2
+    anti_fatigue_enabled:       bool = False   # post-process: interleave work slots anti-fatigue
 
     @property
     def max_tasks_per_day(self) -> int:
@@ -150,6 +151,7 @@ class SmartScheduler:
             min_distinct_tasks         = cfg.get("min_distinct_tasks",         2),
             min_distinct_cats_enabled  = cfg.get("min_distinct_cats_enabled",  False),
             min_distinct_cats          = cfg.get("min_distinct_cats",          2),
+            anti_fatigue_enabled       = cfg.get("anti_fatigue_enabled",       False),
         )
 
     def save_profile(self, profile: UserProfile):
@@ -175,6 +177,7 @@ class SmartScheduler:
             min_distinct_tasks         = profile.min_distinct_tasks,
             min_distinct_cats_enabled  = profile.min_distinct_cats_enabled,
             min_distinct_cats          = profile.min_distinct_cats,
+            anti_fatigue_enabled       = profile.anti_fatigue_enabled,
         )
 
     def _get_cat_order_map(self) -> Dict[str, Dict[str, int]]:
@@ -680,7 +683,11 @@ class SmartScheduler:
                     slots.append(self._make_break(slot_index, short_break, "short_break"))
                 slot_index += 1
 
-        return slots
+        return (
+            self._anti_fatigue_reorder(slots, profile)
+            if profile.anti_fatigue_enabled
+            else slots
+        )
 
     def _interleave_tasks(
         self,
@@ -1160,6 +1167,76 @@ class SmartScheduler:
     def _make_break(index: int, duration: int, break_type: str) -> dict:
         return {"type": break_type, "task_id": None, "task_title": None,
                 "duration": duration, "slot_index": index, "slot_of_task": None}
+
+    @staticmethod
+    def _anti_fatigue_reorder(slots: List[dict], profile: "UserProfile") -> List[dict]:
+        """
+        Post-process یه slot list تموم‌شده با منطق anti-fatigue.
+
+        کاری که می‌کنه:
+          1. work slots رو جدا می‌کنه
+          2. با همون الگوریتم _interleave (max_consecutive_slots) بازآرایی می‌کنه
+          3. breaks رو rebuild می‌کنه (short/long بر اساس پروفایل)
+          4. slot_index و slot_of_task رو recalc می‌کنه
+
+        نکته: این تابع فقط روی ترتیب work slots تأثیر می‌ذاره؛ محتوا و duration
+        دست‌نخورده باقی می‌مونن. اگه فقط یک نوع task وجود داشته باشه، بی‌اثره.
+        """
+        work_slots  = [s for s in slots if s["type"] == "work"]
+        short_break = profile.short_break_min
+        long_break  = profile.long_break_min
+        long_after  = profile.slots_before_long
+        max_c       = profile.max_consecutive_slots
+
+        # ── Interleave work slots ─────────────────────────────────────────────
+        rem, result_w, last, consec = work_slots[:], [], None, 0
+        while rem:
+            chosen = None
+            # اگه باید switch کنیم، اولین تسک دیگه رو انتخاب کن
+            if consec >= max_c and last is not None:
+                for s in rem:
+                    if s["task_id"] != last:
+                        chosen = s
+                        break
+            # اگه switch اجباری نیست یا تسک دیگه‌ای نیست، همون ادامه بده
+            if chosen is None:
+                chosen = rem[0]
+            result_w.append(chosen)
+            rem.remove(chosen)
+            consec = (consec + 1) if chosen["task_id"] == last else 1
+            last   = chosen["task_id"]
+
+        # ── Rebuild با breaks ─────────────────────────────────────────────────
+        out        = []
+        work_count = 0
+        for slot in result_w:
+            out.append(slot)
+            work_count += 1
+            if work_count < len(result_w):
+                btype = "long_break"  if work_count % long_after == 0 else "short_break"
+                bdur  = long_break    if work_count % long_after == 0 else short_break
+                out.append({
+                    "type": btype, "task_id": None, "task_title": None,
+                    "duration": bdur, "slot_index": 0, "slot_of_task": None,
+                })
+
+        # ── Recalc slot_index ─────────────────────────────────────────────────
+        for i, s in enumerate(out):
+            s["slot_index"] = i
+
+        # ── Recalc slot_of_task ───────────────────────────────────────────────
+        counts: Dict[str, int] = {}
+        for s in out:
+            if s["type"] == "work" and s.get("task_id"):
+                counts[s["task_id"]] = counts.get(s["task_id"], 0) + 1
+        seen: Dict[str, int] = {}
+        for s in out:
+            if s["type"] == "work" and s.get("task_id"):
+                tid = s["task_id"]
+                seen[tid] = seen.get(tid, 0) + 1
+                s["slot_of_task"] = f"{seen[tid]}/{counts[tid]}"
+
+        return out
 
     def _accuracy_factor(self, profile: UserProfile) -> float:
         """Learning: how much longer tasks actually take vs estimates."""
