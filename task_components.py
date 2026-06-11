@@ -6,8 +6,7 @@ from PyQt5.QtWidgets import (
     QCheckBox, QMessageBox,
     QFrame, QProgressBar,
     QInputDialog, QListWidget, QListWidgetItem,
-    QAbstractItemView,
-
+    QAbstractItemView, QTabWidget,
 )
 from PyQt5.QtCore import Qt, QDateTime
 from db_manager import DatabaseManager
@@ -482,31 +481,77 @@ class CategoryManagerDialog(BaseDialog):
     def __init__(self, db: DatabaseManager, parent=None):
         super().__init__(parent, title="Manage Categories", icon="📦")
         self.db = db
-        self.setMinimumSize(500, 420)
+        self.setMinimumSize(520, 480)
         self._build(); self._apply_style(); self._load()
 
     def _build(self):
+        from PyQt5.QtWidgets import QTabWidget
         main = self.content_layout
-        main.setContentsMargins(20,20,20,20); main.setSpacing(12)
+        main.setContentsMargins(16, 16, 16, 16); main.setSpacing(10)
 
-        title = QLabel("Defined Categories"); title.setStyleSheet(f"font-size:15px;font-weight:bold;color:{Theme.color('text')};")
-        main.addWidget(title)
+        self.tabs = QTabWidget()
+        main.addWidget(self.tabs)
+
+        # ── Tab 1: Manage (add / rename / delete) ────────────────────────────
+        tab_manage = QWidget()
+        vbox = QVBoxLayout(tab_manage)
+        vbox.setContentsMargins(12, 12, 12, 12); vbox.setSpacing(10)
+
+        title = QLabel("Defined Categories")
+        title.setStyleSheet(f"font-size:14px;font-weight:bold;color:{Theme.color('text')};")
+        vbox.addWidget(title)
 
         self.list_widget = QListWidget(); self.list_widget.setObjectName("cat_list")
         self.list_widget.setSelectionMode(QAbstractItemView.SingleSelection)
-        main.addWidget(self.list_widget)
+        vbox.addWidget(self.list_widget)
 
         btn_row = QHBoxLayout()
-        btn_new    = QPushButton("➕ New Category"); btn_new.setObjectName("btn_primary");    btn_new.clicked.connect(self._new_category)
-        btn_rename = QPushButton("✏️ Rename");       btn_rename.setObjectName("btn_secondary"); btn_rename.clicked.connect(self._rename_selected)
-        btn_del    = QPushButton("🗑️ Delete");       btn_del.setObjectName("btn_danger");      btn_del.clicked.connect(self._delete_selected)
-        btn_close  = QPushButton("Close");           btn_close.setObjectName("btn_secondary"); btn_close.clicked.connect(self.accept)
-
+        btn_new    = QPushButton("➕ New");    btn_new.setObjectName("btn_primary");    btn_new.clicked.connect(self._new_category)
+        btn_rename = QPushButton("✏️ Rename"); btn_rename.setObjectName("btn_secondary"); btn_rename.clicked.connect(self._rename_selected)
+        btn_del    = QPushButton("🗑️ Delete"); btn_del.setObjectName("btn_danger");      btn_del.clicked.connect(self._delete_selected)
         for b in (btn_new, btn_rename, btn_del): btn_row.addWidget(b)
-        btn_row.addStretch(); btn_row.addWidget(btn_close)
-        main.addLayout(btn_row)
+        btn_row.addStretch()
+        vbox.addLayout(btn_row)
+        self.tabs.addTab(tab_manage, "📦 Manage")
+
+        # ── Tab 2: Order (drag-and-drop) ──────────────────────────────────────
+        tab_order = QWidget()
+        vbox2 = QVBoxLayout(tab_order)
+        vbox2.setContentsMargins(12, 12, 12, 12); vbox2.setSpacing(10)
+
+        info = QLabel("Drag rows to set the display order of category groups.\n"
+                      "Use ↑ ↓ buttons or drag-and-drop. Click Save Order to apply.")
+        info.setObjectName("info"); info.setWordWrap(True)
+        vbox2.addWidget(info)
+
+        self.order_list = QListWidget()
+        self.order_list.setObjectName("cat_list")
+        self.order_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.order_list.setDefaultDropAction(Qt.MoveAction)
+        self.order_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.order_list.setSpacing(2)
+        vbox2.addWidget(self.order_list)
+
+        btn_row2 = QHBoxLayout()
+        btn_up2   = QPushButton("↑ Move Up");   btn_up2.setObjectName("btn_secondary");   btn_up2.clicked.connect(self._order_move_up)
+        btn_down2 = QPushButton("↓ Move Down"); btn_down2.setObjectName("btn_secondary"); btn_down2.clicked.connect(self._order_move_down)
+        btn_reset = QPushButton("↺ Reset");     btn_reset.setObjectName("btn_secondary"); btn_reset.clicked.connect(self._order_reset)
+        btn_save2 = QPushButton("💾 Save Order"); btn_save2.setObjectName("btn_primary");  btn_save2.clicked.connect(self._order_save)
+        for b in (btn_up2, btn_down2, btn_reset): btn_row2.addWidget(b)
+        btn_row2.addStretch()
+        btn_row2.addWidget(btn_save2)
+        vbox2.addLayout(btn_row2)
+        self.tabs.addTab(tab_order, "↕️ Order")
+
+        # ── Close button (shared) ─────────────────────────────────────────────
+        btn_close_row = QHBoxLayout()
+        btn_close_row.addStretch()
+        btn_close = QPushButton("Close"); btn_close.setObjectName("btn_secondary"); btn_close.clicked.connect(self.accept)
+        btn_close_row.addWidget(btn_close)
+        main.addLayout(btn_close_row)
 
     def _load(self):
+        # ── Manage tab ────────────────────────────────────────────────────────
         self.list_widget.clear()
         tasks = self.db.get_all_tasks()
         all_cats = self.db.get_categories()
@@ -523,6 +568,58 @@ class CategoryManagerDialog(BaseDialog):
             item = QListWidgetItem(f"  {cat}   —   {suffix}")
             item.setData(Qt.UserRole, cat)
             self.list_widget.addItem(item)
+
+        # ── Order tab ─────────────────────────────────────────────────────────
+        self._load_order_list()
+
+    def _load_order_list(self):
+        """Order tab رو از category_order config پر می‌کنه."""
+        self.order_list.clear()
+        all_cats   = self.db.get_categories()
+        saved_order = self.db.get_category_order()
+
+        # کتگوری‌هایی که توی saved_order هستن (و هنوز وجود دارن)
+        ordered = [c for c in saved_order if c in all_cats]
+        # کتگوری‌های جدیدی که هنوز در saved_order نیستن → alphabetical آخر
+        remaining = sorted(c for c in all_cats if c not in ordered)
+        full_list = ordered + remaining
+
+        for cat in full_list:
+            tasks_in = [t for t in self.db.get_all_tasks() if t.get("category","General") == cat]
+            done     = sum(1 for t in tasks_in if t.get("status")=="done")
+            pending  = len(tasks_in) - done
+            suffix   = f"{pending} pending · {done} done" if tasks_in else "empty"
+            item = QListWidgetItem(f"  ☰  {cat}   —   {suffix}")
+            item.setData(Qt.UserRole, cat)
+            item.setToolTip("Drag to reorder")
+            self.order_list.addItem(item)
+
+    def _order_move_up(self):
+        row = self.order_list.currentRow()
+        if row <= 0: return
+        item = self.order_list.takeItem(row)
+        self.order_list.insertItem(row - 1, item)
+        self.order_list.setCurrentRow(row - 1)
+
+    def _order_move_down(self):
+        row = self.order_list.currentRow()
+        if row < 0 or row >= self.order_list.count() - 1: return
+        item = self.order_list.takeItem(row)
+        self.order_list.insertItem(row + 1, item)
+        self.order_list.setCurrentRow(row + 1)
+
+    def _order_reset(self):
+        self.db.set_category_order([])
+        self._load_order_list()
+
+    def _order_save(self):
+        new_order = [
+            self.order_list.item(i).data(Qt.UserRole)
+            for i in range(self.order_list.count())
+        ]
+        self.db.set_category_order(new_order)
+        mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
+        mb.setWindowTitle("Saved"); mb.setText("Category order saved ✅"); mb.exec_()
 
     def _selected_cat(self):
         item = self.list_widget.currentItem()

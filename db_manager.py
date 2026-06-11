@@ -26,6 +26,8 @@ DEFAULT_CONFIG = {
     "notify_before_deadline":    30,
     "learning_enabled":         True,
     "categories":          ["General"],
+    "category_order":      [],          # ترتیب دستی کتگوری‌ها (خالی = alphabetical)
+    "category_sort_mode":  "custom",    # custom | excluded | most_tasks | fewest_tasks | alpha
     # Widget appearance
     "ui_scale":             1.0,
     "widget_always_on_top": True,
@@ -281,6 +283,21 @@ class DatabaseManager:
         if old_name in cats:
             cats[cats.index(old_name)] = new_name
             self.update_config(categories=cats)
+        # category_order هم آپدیت بشه
+        order = self.get_category_order()
+        if old_name in order:
+            order[order.index(old_name)] = new_name
+            self.set_category_order(order)
         for t in self.get_all_tasks():
             if t.get("category") == old_name:
                 self.update_task(t["id"], category=new_name)
+
+    # ── Category Order ────────────────────────────────────────────────────────
+
+    def get_category_order(self) -> list:
+        """ترتیب دستی کتگوری‌ها. کتگوری‌های نبود در لیست، آخر قرار می‌گیرند."""
+        return self.get_config().get("category_order", [])
+
+    def set_category_order(self, ordered: list):
+        """ترتیب جدید کتگوری‌ها رو ذخیره می‌کنه."""
+        self.update_config(category_order=ordered)

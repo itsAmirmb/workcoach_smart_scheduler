@@ -58,7 +58,7 @@ class ManagementPanel(QMainWindow):
         # پنجره بدون title bar سیستم‌عامل
         self.setWindowTitle("WorkCoach — Management Panel")
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
-        self.setMinimumSize(900, 600)
+        self.setMinimumSize(900, 700)
 
         # ── Central widget با title bar سفارشی ──────────────────────────────
         central = QWidget()
@@ -198,6 +198,10 @@ class ManagementPanel(QMainWindow):
         outer.addLayout(toolbar)
 
         self.lbl_overview = QLabel(""); self.lbl_overview.setObjectName("overview_bar")
+        
+
+        # ── Sort bar ─────────────────────────────────────────────────────────
+        outer.addWidget(self._build_sort_bar())
         outer.addWidget(self.lbl_overview)
 
         scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.NoFrame)
@@ -212,6 +216,54 @@ class ManagementPanel(QMainWindow):
         return w
     
     
+    def _build_sort_bar(self) -> QWidget:
+        """نوار انتخاب ترتیب کتگوری‌ها."""
+        bar = QFrame(); bar.setObjectName("sort_bar")
+        bar.setStyleSheet(
+            f"QFrame#sort_bar{{background:{Theme.color('bg_card_alt')};"
+            f"border-radius:8px;border:1px solid {Theme.color('border')};padding:0px;}}"
+        )
+        row = QHBoxLayout(bar); row.setContentsMargins(10, 5, 10, 5); row.setSpacing(6)
+
+        lbl = QLabel("Sort groups:")
+        lbl.setStyleSheet(f"color:{Theme.color('text_sub')};font-size:12px;background:transparent;")
+        row.addWidget(lbl)
+
+        SORT_MODES = [
+            ("custom",      "⚙ Custom",       "Use the manual order set in Manage Categories → Order tab"),
+            ("excluded",    "📌 By Activity",  "Active categories first (fewest excluded tasks → most excluded)"),
+            ("most_tasks",  "↓ Most Tasks",    "Categories with the most pending tasks first"),
+            ("fewest_tasks","↑ Fewest Tasks",  "Categories with the fewest pending tasks first"),
+            ("alpha",       "A→Z",             "Alphabetical order"),
+        ]
+
+        current_mode = self.db.get_config().get("category_sort_mode", "custom")
+        self._sort_btns: dict = {}
+
+        for mode, label, tip in SORT_MODES:
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setChecked(mode == current_mode)
+            btn.setToolTip(tip)
+            btn.setObjectName("sort_btn_active" if mode == current_mode else "sort_btn")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _, m=mode: self._set_sort_mode(m))
+            self._sort_btns[mode] = btn
+            row.addWidget(btn)
+
+        row.addStretch()
+        return bar
+
+    def _set_sort_mode(self, mode: str):
+        """حالت sort رو عوض می‌کنه، config رو ذخیره می‌کنه و task list رو refresh می‌کنه."""
+        self.db.update_config(category_sort_mode=mode)
+        # آپدیت ظاهر دکمه‌ها
+        for m, btn in self._sort_btns.items():
+            btn.setChecked(m == mode)
+            btn.setObjectName("sort_btn_active" if m == mode else "sort_btn")
+            btn.setStyle(btn.style())   # force style refresh
+        self._load_tasks()
+
     def _build_bulk_bar(self) -> QWidget:
         bar = QFrame(); bar.setObjectName("bulk_bar")
         bar.setStyleSheet( 
@@ -424,16 +476,35 @@ class ManagementPanel(QMainWindow):
             self._update_bulk_bar()
             self.btn_select_all.setChecked(False)
 
+            sort_mode  = self.db.get_config().get("category_sort_mode", "custom")
+            user_order = self.db.get_category_order()
+
             def gsort(item):
                 cat, ts = item
-                if not ts:                     # کتگوری خالی
-                    return (1, 0, 0, cat)      # مقدار اول = 1 تا در انتها بیاید
-                
-                excluded_count = sum(1 for t in ts if t.get("excluded", False))
-                has_pending = any(t.get("status") != "done" for t in ts)
-                # has_pending = 0 اگر pending دارد، وگرنه 1
-                pending_val = 0 if has_pending else 1
-                return (0, excluded_count, pending_val, cat)   # 0 اول برای غیرخالی
+                empty_flag = 1 if not ts else 0          # کتگوری خالی همیشه آخر
+                pending = [t for t in ts if t.get("status") != "done"]
+                excluded_cnt = sum(1 for t in ts if t.get("excluded", False))
+
+                if sort_mode == "custom":
+                    if user_order:
+                        try:    manual_idx = user_order.index(cat)
+                        except ValueError: manual_idx = len(user_order)
+                    else:
+                        manual_idx = 0
+                    return (empty_flag, manual_idx, cat)
+
+                elif sort_mode == "excluded":
+                    # فعال‌ترین کتگوری اول: کمترین excluded، بیشترین pending
+                    return (empty_flag, excluded_cnt, -len(pending), cat)
+
+                elif sort_mode == "most_tasks":
+                    return (empty_flag, -len(pending), cat)
+
+                elif sort_mode == "fewest_tasks":
+                    return (empty_flag, len(pending), cat)
+
+                else:  # alpha
+                    return (empty_flag, cat.lower())
 
             for idx, (cat, cat_tasks) in enumerate(sorted(groups.items(), key=gsort)):
                 color        = GROUP_ACCENT_COLORS()[idx % len(GROUP_ACCENT_COLORS())]
@@ -1504,3 +1575,23 @@ class ManagementPanel(QMainWindow):
                 background-color: {p('accent')}; border-radius: 3px;
             }}
         """)
+
+        # ── Sort bar buttons ──────────────────────────────────────────────────
+        sort_btn_base = (
+            f"QPushButton[objectName='sort_btn'] {{"
+            f"  background:{Theme.color('bg_surface0')}; color:{Theme.color('text_sub')};"
+            f"  border:1px solid {Theme.color('border')}; border-radius:5px;"
+            f"  padding:2px 10px; font-size:12px;"
+            f"}}"
+            f"QPushButton[objectName='sort_btn']:hover {{"
+            f"  background:{Theme.color('bg_surface1')}; color:{Theme.color('text')};"
+            f"}}"
+            f"QPushButton[objectName='sort_btn_active'] {{"
+            f"  background:{Theme.color('accent')}; color:{Theme.color('bg_base')};"
+            f"  border:1px solid {Theme.color('accent')}; border-radius:5px;"
+            f"  padding:2px 10px; font-size:12px; font-weight:bold;"
+            f"}}"
+        )
+        if hasattr(self, '_sort_btns'):
+            for btn in self._sort_btns.values():
+                btn.setStyleSheet(sort_btn_base)
