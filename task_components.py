@@ -27,6 +27,29 @@ def GROUP_ACCENT_COLORS() -> list:
 
 def DARK_MSG() -> str: return Theme.get("msg")
 
+
+def _parse_jalali_input(text: str) -> "str | None":
+    """
+    رشته‌ای مثل '1405/03/21  23:59' رو به ISO gregorian تبدیل می‌کنه.
+    در صورت خطا None برمی‌گرداند.
+    """
+    import re, jdatetime as _jdt
+    text = text.strip().replace("،", "/").replace("-", "/")
+    m = re.match(r"(\d{4})[/\-](\d{1,2})[/\-](\d{1,2})[\s,]+(\d{1,2}):(\d{2})", text)
+    if not m:
+        # اگر ساعت نداشت، پیش‌فرض ۲۳:۵۹
+        m = re.match(r"(\d{4})[/\-](\d{1,2})[/\-](\d{1,2})", text)
+        if not m:
+            return None
+        y, mo, d, h, mi = int(m.group(1)), int(m.group(2)), int(m.group(3)), 23, 59
+    else:
+        y, mo, d, h, mi = (int(m.group(i)) for i in range(1, 6))
+    try:
+        gd = _jdt.date(y, mo, d).togregorian()
+        return f"{gd.year:04d}-{gd.month:02d}-{gd.day:02d}T{h:02d}:{mi:02d}:00"
+    except Exception:
+        return None
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Task Row Widget
 # ══════════════════════════════════════════════════════════════════════════════
@@ -280,40 +303,23 @@ class TaskRowWidget(QFrame):
 
         if use_jalali:
             import jdatetime as _jdt
-            row_w = QWidget(); row_l = QHBoxLayout(row_w); row_l.setContentsMargins(0,0,0,0); row_l.setSpacing(4)
-            sp_y = QSpinBox(); sp_y.setRange(1380, 1450); sp_y.setPrefix("سال "); sp_y.setFixedWidth(90)
-            sp_m = QSpinBox(); sp_m.setRange(1, 12);      sp_m.setPrefix("ماه "); sp_m.setFixedWidth(74)
-            sp_d = QSpinBox(); sp_d.setRange(1, 31);       sp_d.setPrefix("روز "); sp_d.setFixedWidth(74)
-            sp_h = QSpinBox(); sp_h.setRange(0, 23);       sp_h.setSuffix(":"); sp_h.setFixedWidth(52)
-            sp_min = QSpinBox(); sp_min.setRange(0, 59);   sp_min.setFixedWidth(46)
-
-            # مقدار اولیه
             dl_str = task.get("deadline", "")
-            if dl_str:
-                try:
-                    greg = datetime.fromisoformat(dl_str[:16])
-                    jd = _jdt.date.fromgregorian(year=greg.year, month=greg.month, day=greg.day)
-                    sp_y.setValue(jd.year); sp_m.setValue(jd.month); sp_d.setValue(jd.day)
-                    sp_h.setValue(greg.hour); sp_min.setValue(greg.minute)
-                except Exception:
-                    jnow = _jdt.date.today()
-                    sp_y.setValue(jnow.year); sp_m.setValue(jnow.month); sp_d.setValue(jnow.day)
-                    sp_h.setValue(23); sp_min.setValue(59)
-            else:
+            try:
+                greg = datetime.fromisoformat(dl_str[:16])
+                jd = _jdt.date.fromgregorian(year=greg.year, month=greg.month, day=greg.day)
+                _initial = f"{jd.year}/{jd.month:02d}/{jd.day:02d}  {greg.hour:02d}:{greg.minute:02d}"
+            except Exception:
                 jnow = _jdt.date.today()
-                sp_y.setValue(jnow.year); sp_m.setValue(jnow.month); sp_d.setValue(jnow.day)
-                sp_h.setValue(23); sp_min.setValue(59)
+                _initial = f"{jnow.year}/{jnow.month:02d}/{jnow.day:02d}  23:59"
 
-            for sp in (sp_y, sp_m, sp_d, sp_h, sp_min):
-                row_l.addWidget(sp)
-            vbox.addWidget(row_w)
+            jalali_input = QLineEdit()
+            jalali_input.setInputMask("9999/99/99  99:99")
+            jalali_input.setText(_initial)
+            jalali_input.setToolTip("تاریخ شمسی — فقط اعداد را وارد کنید؛ / و : ثاثت هستند")
+            vbox.addWidget(jalali_input)
 
             def _get_iso():
-                try:
-                    gd = _jdt.date(sp_y.value(), sp_m.value(), sp_d.value()).togregorian()
-                    return f"{gd.year:04d}-{gd.month:02d}-{gd.day:02d}T{sp_h.value():02d}:{sp_min.value():02d}:00"
-                except Exception:
-                    return None
+                return _parse_jalali_input(jalali_input.text())
         else:
             dt_edit = QDateTimeEdit()
             dt_edit.setDisplayFormat("yyyy/MM/dd  HH:mm")
@@ -850,31 +856,17 @@ class TaskDialog(BaseDialog):
         self.inp_deadline.setDisplayFormat("yyyy/MM/dd  HH:mm")
         self.inp_deadline.setCalendarPopup(True)
 
-        # ── Jalali date picker (سه spinbox: سال / ماه / روز + ساعت:دقیقه) ───
-        self._jalali_row = QWidget()
-        _jl = QHBoxLayout(self._jalali_row)
-        _jl.setContentsMargins(0, 0, 0, 0); _jl.setSpacing(4)
-
+        # ── Jalali date picker — یک فیلد متنی ساده ─────────────────────────────
         import jdatetime as _jdt
         _jnow = _jdt.date.today()
+        _default_jalali = f"{_jnow.year}/{_jnow.month:02d}/{_jnow.day:02d}  23:59"
 
-        self._sp_jy = QSpinBox(); self._sp_jy.setRange(1380, 1450); self._sp_jy.setValue(_jnow.year)
-        self._sp_jy.setSuffix("  "); self._sp_jy.setPrefix("سال ")
-        self._sp_jm = QSpinBox(); self._sp_jm.setRange(1, 12);     self._sp_jm.setValue(_jnow.month)
-        self._sp_jm.setSuffix("  "); self._sp_jm.setPrefix("ماه ")
-        self._sp_jd = QSpinBox(); self._sp_jd.setRange(1, 31);     self._sp_jd.setValue(_jnow.day)
-        self._sp_jd.setSuffix("  "); self._sp_jd.setPrefix("روز ")
-        self._sp_jh = QSpinBox(); self._sp_jh.setRange(0, 23);     self._sp_jh.setValue(23)
-        self._sp_jh.setSuffix(":"); self._sp_jh.setPrefix("")
-        self._sp_jmin = QSpinBox(); self._sp_jmin.setRange(0, 59); self._sp_jmin.setValue(59)
-        self._sp_jmin.setSuffix("  ")
+        self._jalali_row = QLineEdit()
+        self._jalali_row.setInputMask("9999/99/99  99:99")
+        self._jalali_row.setText(_default_jalali)
+        self._jalali_row.setToolTip("تاریخ شمسی — فقط اعداد را وارد کنید؛ / و : ثاثت هستند")
+        self._jalali_row.setFixedWidth(160)
 
-        for sp in (self._sp_jy, self._sp_jm, self._sp_jd, self._sp_jh, self._sp_jmin):
-            sp.setFixedWidth(84)
-            _jl.addWidget(sp)
-        _jl.addStretch()
-
-        # نمایش/پنهان کردن بر اساس حالت فعلی
         self.inp_deadline.setVisible(not self._use_jalali)
         self._jalali_row.setVisible(self._use_jalali)
 
@@ -934,11 +926,9 @@ class TaskDialog(BaseDialog):
                     import jdatetime as _jdt
                     greg = _dt.fromisoformat(dl_str[:16])
                     jd = _jdt.date.fromgregorian(year=greg.year, month=greg.month, day=greg.day)
-                    self._sp_jy.setValue(jd.year)
-                    self._sp_jm.setValue(jd.month)
-                    self._sp_jd.setValue(jd.day)
-                    self._sp_jh.setValue(greg.hour)
-                    self._sp_jmin.setValue(greg.minute)
+                    self._jalali_row.setText(
+                        f"{jd.year}/{jd.month:02d}/{jd.day:02d}  {greg.hour:02d}:{greg.minute:02d}"
+                    )
         except Exception: pass
         cat = t.get("category","General")
         ci  = self.inp_category.findText(cat)
@@ -964,9 +954,9 @@ class TaskDialog(BaseDialog):
         if self._use_jalali:
             try:
                 import jdatetime as _jdt
-                jd = _jdt.date(self._sp_jy.value(), self._sp_jm.value(), self._sp_jd.value())
-                gd = jd.togregorian()
-                deadline = f"{gd.year:04d}-{gd.month:02d}-{gd.day:02d}T{self._sp_jh.value():02d}:{self._sp_jmin.value():02d}:00"
+                deadline = _parse_jalali_input(self._jalali_row.text())
+                if deadline is None:
+                    raise ValueError("bad format")
             except Exception:
                 deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
         else:
