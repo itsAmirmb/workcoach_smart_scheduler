@@ -11,6 +11,7 @@ Tabs:
 
 from __future__ import annotations
 from datetime import datetime
+from date_utils import fmt_date, fmt_datetime as _fmt_dt_jalali
 
 from PyQt5.QtCore    import Qt
 from PyQt5.QtGui     import QFont, QColor
@@ -98,6 +99,7 @@ class SessionLogDialog(BaseDialog):
     def __init__(self, logger: EventLogger, db=None, parent=None):
         super().__init__(parent, title="Session Logs & Analytics", icon="📊", show_minimize=True)
         self.logger = logger
+        self.db     = db
         self.engine = ReportEngine(logger, db=db)
 
         self.setMinimumSize(960, 640)
@@ -171,7 +173,7 @@ class SessionLogDialog(BaseDialog):
                 it.setTextAlignment(align)
                 return it
 
-            self.tbl.setItem(row, 0,  cell(_fmt_dt(s.started_at, "%Y-%m-%d"),
+            self.tbl.setItem(row, 0,  cell(fmt_date(self.db, s.started_at.date()) if s.started_at else "—",
                                            align=Qt.AlignLeft | Qt.AlignVCenter))
             self.tbl.setItem(row, 1,  cell(_fmt_dt(s.started_at, "%H:%M")))
             self.tbl.setItem(row, 2,  cell(_fmt_dt(s.ended_at,   "%H:%M")))
@@ -480,7 +482,7 @@ class SessionLogDialog(BaseDialog):
                 _lbl(f"Sessions — last {days} days", COLORS()["gray"], 11))
             for s in p.sessions:
                 row = QHBoxLayout(); row.setSpacing(14)
-                row.addWidget(_lbl(_fmt_dt(s.started_at, "%Y-%m-%d %H:%M"),
+                row.addWidget(_lbl(_fmt_dt_jalali(self.db, s.started_at) if s.started_at else "—",
                                    COLORS()["gray"], 11))
                 row.addWidget(_lbl(f"{s.work_slots_done}/{s.work_slots_total} slots",
                                    COLORS()["blue"], 11))

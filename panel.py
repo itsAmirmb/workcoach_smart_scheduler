@@ -1354,27 +1354,28 @@ class ManagementPanel(QMainWindow):
             try:
                 dl_date = datetime.fromisoformat(item["deadline"]).date()
                 last_day = task_last_day.get(task_id)
+                dl_date_str  = fmt_date(self.db, dl_date)
+                last_day_str = fmt_date(self.db, last_day) if last_day else None
                 if days is not None and days < 0:
                     symbol = "🔴"
-                    warning_text = f"{symbol} OVERDUE (was {dl_date})"
+                    warning_text = f"{symbol} OVERDUE (was {dl_date_str})"
                 elif last_day is None:
                     symbol = "❌"
                     warning_text = f"{symbol} Not scheduled"
                 elif not feasible and shortage_min > 0:
-                    # تسک غیرممکن است (کمبود زمان دارد)
                     h = shortage_min // 60
                     m = shortage_min % 60
                     symbol = "⚠️"
                     if last_day:
-                        warning_text = f"{symbol} Miss deadline by {h}h {m}m (ends {last_day})"
+                        warning_text = f"{symbol} Miss deadline by {h}h {m}m (ends {last_day_str})"
                     else:
                         warning_text = f"{symbol} Miss deadline by {h}h {m}m"
                 elif last_day > dl_date:
                     symbol = "⚠️"
-                    warning_text = f"{symbol} Finishes {last_day} (late by {(last_day - dl_date).days} days)"
+                    warning_text = f"{symbol} Finishes {last_day_str} (late by {(last_day - dl_date).days} days)"
                 else:
                     symbol = "✅"
-                    warning_text = f"{symbol} On track (ends {last_day})"
+                    warning_text = f"{symbol} On track (ends {last_day_str})"
             except Exception:
                 warning_text = "—"
             warning_item = QTableWidgetItem(warning_text)

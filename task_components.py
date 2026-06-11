@@ -153,10 +153,25 @@ class TaskRowWidget(QFrame):
                 dl      = datetime.fromisoformat(dl_str)
                 is_late = dl < now and not is_done
                 lbl_dl  = QLabel(f"📅 {fmt_datetime(self.panel.db, dl)}")
-                lbl_dl.setStyleSheet(f"color:{Theme.color('red') if is_late else Theme.color('text_muted')};font-size:11px;")
+                lbl_dl.setStyleSheet(
+                    f"color:{Theme.color('red') if is_late else Theme.color('text_muted')};"
+                    f"font-size:11px;"
+                )
+                lbl_dl.setCursor(Qt.PointingHandCursor)
+                lbl_dl.setToolTip("Click to edit deadline")
+                lbl_dl.mousePressEvent = lambda e, t=task, ti=tid: self._edit_deadline_popup(t, ti)
                 row2.addWidget(lbl_dl)
             except Exception:
                 pass
+        else:
+            lbl_add_dl = QLabel("📅 + deadline")
+            lbl_add_dl.setStyleSheet(
+                f"color:{Theme.color('text_muted')};font-size:11px;"
+            )
+            lbl_add_dl.setCursor(Qt.PointingHandCursor)
+            lbl_add_dl.setToolTip("Click to set deadline")
+            lbl_add_dl.mousePressEvent = lambda e, t=task, ti=tid: self._edit_deadline_popup(t, ti)
+            row2.addWidget(lbl_add_dl)
 
         notes = task.get("notes","").strip()
         if notes:
@@ -241,6 +256,112 @@ class TaskRowWidget(QFrame):
 
         db.reorder_tasks_in_category(cat, ids)
         self.panel._load_tasks()
+
+    def _edit_deadline_popup(self, task: dict, task_id: str):
+        from date_utils import is_jalali_enabled
+        from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel
+        db = self.panel.db
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Edit Deadline")
+        dlg.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        dlg.setStyleSheet(Theme.get("dialog"))
+        dlg.setFixedWidth(340)
+
+        vbox = QVBoxLayout(dlg)
+        vbox.setContentsMargins(16, 14, 16, 14)
+        vbox.setSpacing(10)
+
+        title_lbl = QLabel(f"📅 Deadline — {task.get('title','')[:30]}")
+        title_lbl.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('text')};background:transparent;")
+        vbox.addWidget(title_lbl)
+
+        use_jalali = is_jalali_enabled(db)
+
+        if use_jalali:
+            import jdatetime as _jdt
+            row_w = QWidget(); row_l = QHBoxLayout(row_w); row_l.setContentsMargins(0,0,0,0); row_l.setSpacing(4)
+            sp_y = QSpinBox(); sp_y.setRange(1380, 1450); sp_y.setPrefix("سال "); sp_y.setFixedWidth(90)
+            sp_m = QSpinBox(); sp_m.setRange(1, 12);      sp_m.setPrefix("ماه "); sp_m.setFixedWidth(74)
+            sp_d = QSpinBox(); sp_d.setRange(1, 31);       sp_d.setPrefix("روز "); sp_d.setFixedWidth(74)
+            sp_h = QSpinBox(); sp_h.setRange(0, 23);       sp_h.setSuffix(":"); sp_h.setFixedWidth(52)
+            sp_min = QSpinBox(); sp_min.setRange(0, 59);   sp_min.setFixedWidth(46)
+
+            # مقدار اولیه
+            dl_str = task.get("deadline", "")
+            if dl_str:
+                try:
+                    greg = datetime.fromisoformat(dl_str[:16])
+                    jd = _jdt.date.fromgregorian(year=greg.year, month=greg.month, day=greg.day)
+                    sp_y.setValue(jd.year); sp_m.setValue(jd.month); sp_d.setValue(jd.day)
+                    sp_h.setValue(greg.hour); sp_min.setValue(greg.minute)
+                except Exception:
+                    jnow = _jdt.date.today()
+                    sp_y.setValue(jnow.year); sp_m.setValue(jnow.month); sp_d.setValue(jnow.day)
+                    sp_h.setValue(23); sp_min.setValue(59)
+            else:
+                jnow = _jdt.date.today()
+                sp_y.setValue(jnow.year); sp_m.setValue(jnow.month); sp_d.setValue(jnow.day)
+                sp_h.setValue(23); sp_min.setValue(59)
+
+            for sp in (sp_y, sp_m, sp_d, sp_h, sp_min):
+                row_l.addWidget(sp)
+            vbox.addWidget(row_w)
+
+            def _get_iso():
+                try:
+                    gd = _jdt.date(sp_y.value(), sp_m.value(), sp_d.value()).togregorian()
+                    return f"{gd.year:04d}-{gd.month:02d}-{gd.day:02d}T{sp_h.value():02d}:{sp_min.value():02d}:00"
+                except Exception:
+                    return None
+        else:
+            dt_edit = QDateTimeEdit()
+            dt_edit.setDisplayFormat("yyyy/MM/dd  HH:mm")
+            dt_edit.setCalendarPopup(True)
+            dl_str = task.get("deadline", "")
+            if dl_str:
+                try:
+                    dt_edit.setDateTime(QDateTime.fromString(dl_str[:16], "yyyy-MM-ddTHH:mm"))
+                except Exception:
+                    dt_edit.setDateTime(QDateTime.currentDateTime())
+            else:
+                dt_edit.setDateTime(QDateTime.currentDateTime())
+            vbox.addWidget(dt_edit)
+
+            def _get_iso():
+                return dt_edit.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
+
+        # دکمه‌ها
+        btn_row = QHBoxLayout()
+        btn_clear  = QPushButton("🗑 Clear")
+        btn_cancel = QPushButton("Cancel")
+        btn_save   = QPushButton("💾 Save")
+        btn_save.setObjectName("btn_primary")
+        for b in (btn_clear, btn_cancel, btn_save):
+            b.setFixedHeight(30)
+        btn_row.addWidget(btn_clear)
+        btn_row.addStretch()
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(btn_save)
+        vbox.addLayout(btn_row)
+
+        def _save():
+            iso = _get_iso()
+            if iso:
+                db.update_task(task_id, deadline=iso)
+            dlg.accept()
+            self.panel._load_tasks()
+
+        def _clear():
+            db.update_task(task_id, deadline="")
+            dlg.accept()
+            self.panel._load_tasks()
+
+        btn_save.clicked.connect(_save)
+        btn_cancel.clicked.connect(dlg.reject)
+        btn_clear.clicked.connect(_clear)
+
+        dlg.exec_()
 
     def _move_order(self, direction: int):
         """direction: -1 = move up (earlier), +1 = move down (later)"""
