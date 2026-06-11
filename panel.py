@@ -5,6 +5,7 @@ WorkCoach Management Panel — version with category groups and enhanced sound s
 """
 
 from datetime import datetime, date
+from date_utils import fmt_date, fmt_datetime, fmt_deadline_str, fmt_day_header, is_jalali_enabled
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QDialog, QLineEdit, QSpinBox,
@@ -957,7 +958,7 @@ class ManagementPanel(QMainWindow):
 
             is_today = dc["date"] == date.today()
             lbl_date = QLabel(
-                f"📅 {dc['date'].strftime('%A, %b %d')}" + (" — TODAY" if is_today else ""))
+                f"📅 {fmt_day_header(self.db, dc['date'])}" + (" — TODAY" if is_today else ""))
             lbl_date.setStyleSheet(
                 f"font-size:13px;font-weight:bold;color:{Theme.color('accent')};background:transparent;")
             cl2.addWidget(lbl_date)
@@ -1107,7 +1108,7 @@ class ManagementPanel(QMainWindow):
                 info.addWidget(lbl_dep)
 
             h, m   = divmod(st.remaining_min, 60)
-            dl_str = st.task.get("deadline", "")[:16].replace("T", " ")
+            dl_str = fmt_deadline_str(self.db, st.task.get("deadline", ""))
             meta   = f"⏱ {h}h {m}m left  ·  Priority: {PRI_LABELS.get(st.task.get('priority',2),'')}"
             if dl_str:
                 meta += f"  ·  Deadline: {dl_str}"
@@ -1283,7 +1284,7 @@ class ManagementPanel(QMainWindow):
         for row, item in enumerate(feasibility):
             task_id = item["task_id"]
             task_title = item["task_title"]
-            deadline_str = item["deadline"][:16].replace("T", " ")
+            deadline_str = fmt_deadline_str(self.db, item["deadline"])
             days = item.get("days_until_deadline")
             feasible = item["feasible"]
             shortage_min = item.get("shortage_min", 0)
@@ -1434,6 +1435,20 @@ class ManagementPanel(QMainWindow):
         app_layout.addWidget(self.btn_theme_toggle)
         app_layout.addStretch()
         layout.addWidget(grp_appearance)
+
+        # ── Calendar Type ─────────────────────────────────────────────────────
+        grp_cal = QGroupBox("📆 Calendar / تقویم")
+        cal_form = QFormLayout(grp_cal)
+        self.cmb_calendar = QComboBox()
+        self.cmb_calendar.addItem("🌍 Gregorian  (میلادی)", "gregorian")
+        self.cmb_calendar.addItem("☀️ Jalali / Shamsi  (شمسی ۱۴۰۵)", "jalali")
+        _cal_type = cfg.get("calendar_type", "gregorian")
+        self.cmb_calendar.setCurrentIndex(0 if _cal_type == "gregorian" else 1)
+        cal_info = QLabel("Affects all date displays: deadlines, day headers, planner cards.")
+        cal_info.setObjectName("info"); cal_info.setWordWrap(True)
+        cal_form.addRow("Date format:", self.cmb_calendar)
+        cal_form.addRow("", cal_info)
+        layout.addWidget(grp_cal)
 
         # ── Size  ────────────────────────────────────────────────────────
         grp_ui = QGroupBox("💻 Widget Size"); form3 = QFormLayout(grp_ui)
@@ -1759,6 +1774,7 @@ class ManagementPanel(QMainWindow):
             debug_enabled=self.chk_debug.isChecked(),
             reward_on_long_break = self.chk_reward.isChecked(),
             reward_folder        = self.edit_reward_folder.text().strip(),
+            calendar_type        = self.cmb_calendar.currentData(),
             **sound_updates,
         )
 
@@ -1779,6 +1795,10 @@ class ManagementPanel(QMainWindow):
         mb.setWindowTitle("Saved")
         mb.setText("Settings saved ✅")
         mb.exec_()
+
+        # تاریخ‌ها ممکنه عوض شده باشن (میلادی ↔ شمسی)، باید refresh بشه
+        self._load_tasks()
+        self._load_stats()
 
     def _apply_style(self):
         self.setStyleSheet(Theme.get("panel"))

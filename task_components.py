@@ -1,4 +1,5 @@
 from datetime import datetime
+from date_utils import fmt_datetime
 from PyQt5.QtWidgets import (
      QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QDialog, QLineEdit, QSpinBox,
@@ -151,7 +152,7 @@ class TaskRowWidget(QFrame):
             try:
                 dl      = datetime.fromisoformat(dl_str)
                 is_late = dl < now and not is_done
-                lbl_dl  = QLabel(f"📅 {dl.strftime('%y/%m/%d %H:%M')}")
+                lbl_dl  = QLabel(f"📅 {fmt_datetime(self.panel.db, dl)}")
                 lbl_dl.setStyleSheet(f"color:{Theme.color('red') if is_late else Theme.color('text_muted')};font-size:11px;")
                 row2.addWidget(lbl_dl)
             except Exception:
@@ -723,6 +724,26 @@ class TaskDialog(BaseDialog):
         self.inp_deadline = QDateTimeEdit(QDateTime.currentDateTime())
         self.inp_deadline.setDisplayFormat("yyyy/MM/dd  HH:mm"); self.inp_deadline.setCalendarPopup(True)
 
+        # لیبل تبدیل شمسی (فقط وقتی calendar_type == jalali نشون داده میشه)
+        from date_utils import is_jalali_enabled, fmt_datetime as _fmt_dt
+        self._jalali_lbl = QLabel("")
+        self._jalali_lbl.setStyleSheet(f"color:{Theme.color('text_sub')};font-size:11px;background:transparent;")
+        self._jalali_lbl.setVisible(is_jalali_enabled(self.db))
+
+        def _update_jalali_lbl():
+            if is_jalali_enabled(self.db):
+                from datetime import datetime
+                dt = datetime(
+                    self.inp_deadline.dateTime().date().year(),
+                    self.inp_deadline.dateTime().date().month(),
+                    self.inp_deadline.dateTime().date().day(),
+                    self.inp_deadline.dateTime().time().hour(),
+                    self.inp_deadline.dateTime().time().minute(),
+                )
+                self._jalali_lbl.setText(f"🗓 {_fmt_dt(self.db, dt)}")
+        self.inp_deadline.dateTimeChanged.connect(lambda _: _update_jalali_lbl())
+        _update_jalali_lbl()
+
         self.inp_category = QComboBox(); self.inp_category.setEditable(True)
         self.inp_category.setPlaceholderText("Select or type group name...")
         existing = sorted({t.get("category","General") or "General" for t in self.db.get_all_tasks()} |
@@ -751,6 +772,7 @@ class TaskDialog(BaseDialog):
         layout.addRow("Estimated *:",  self.inp_est)
         layout.addRow("Priority:",     self.inp_priority)
         layout.addRow("Deadline:",     self.inp_deadline)
+        layout.addRow("",              self._jalali_lbl)
         layout.addRow("Category:",     self.inp_category)
         layout.addRow("Order in cat:", self.spin_order)
         layout.addRow("Notes:",        self.inp_notes)

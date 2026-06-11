@@ -6,6 +6,7 @@ from PyQt5.QtCore import Qt, QTimer, QPoint, pyqtSignal, QObject, QRectF, QVaria
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QFont, QBrush
 from db_manager import DatabaseManager
 from timer_engine import TimerEngine
+from date_utils import fmt_datetime
 
 from PyQt5.QtCore import QEvent, QPoint
 from PyQt5.QtWidgets import QToolTip
@@ -592,7 +593,7 @@ class MiniWidget(QWidget):
                 try:
                     from datetime import datetime
                     dt = datetime.fromisoformat(deadline)
-                    lines.append(f"⏰ {dt.strftime('%Y-%m-%d %H:%M')}")
+                    lines.append(f"⏰ {fmt_datetime(self._pw.db, dt)}")
                 except:
                     lines.append(f"⏰ {deadline}")
 

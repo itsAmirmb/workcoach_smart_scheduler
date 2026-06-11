@@ -238,7 +238,7 @@ class WorkCoachApp:
 
     def _open_analysis(self):
         from planner_setup_dialog import RecommendationDialog
-        RecommendationDialog(self.scheduler.build_full_schedule(), parent=self.widget).exec_()
+        RecommendationDialog(self.scheduler.build_full_schedule(), db=self.db, parent=self.widget).exec_()
 
     def _start(self):
         if self.engine.state in ("idle", "finished"):

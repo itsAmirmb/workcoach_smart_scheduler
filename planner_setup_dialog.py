@@ -7,6 +7,7 @@ Two dialogs:
 """
 
 from datetime import date, timedelta
+from date_utils import fmt_day_header, fmt_deadline_str
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QSpinBox, QDoubleSpinBox, QCheckBox, QSlider, QFrame,
@@ -404,9 +405,10 @@ class RecommendationDialog(BaseDialog):
       - Scored task ranking
     """
 
-    def __init__(self, result: ScheduleResult, parent=None):
+    def __init__(self, result: ScheduleResult, db=None, parent=None):
         super().__init__(parent, title="Schedule Analysis", icon="📊")
         self.result = result
+        self.db = db
         self.setMinimumSize(620, 660)
         self.setStyleSheet(Theme.get("setup"))
         self._build()
@@ -483,7 +485,7 @@ class RecommendationDialog(BaseDialog):
 
             # Date header
             is_today = dp.date == date.today()
-            day_str  = f"📅 {dp.date.strftime('%A, %b %d')}" + (" — TODAY" if is_today else "")
+            day_str  = f"📅 {fmt_day_header(self.db, dp.date)}" + (" — TODAY" if is_today else "")
             lbl_date = QLabel(day_str)
             lbl_date.setStyleSheet(f"font-size:13px;font-weight:bold;color:{Theme.color('accent')};background:transparent;")
             cl2.addWidget(lbl_date)
@@ -567,7 +569,7 @@ class RecommendationDialog(BaseDialog):
 
             # Meta row
             h, m   = divmod(st.remaining_min, 60)
-            dl_str = st.task.get("deadline","")[:16].replace("T"," ")
+            dl_str = fmt_deadline_str(self.db, st.task.get("deadline",""))
             meta   = f"⏱ {h}h {m}m left  ·  Priority: {PRI_LABELS.get(st.task.get('priority',2),'')}"
             if dl_str:
                 meta += f"  ·  Deadline: {dl_str}"
