@@ -658,12 +658,19 @@ class ManagementPanel(QMainWindow):
 
     def _build_stats_tab(self) -> QWidget:
         w = QWidget()
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        # ── Toolbar ───────────────────────────────────────────────────────────
-        btn_row_top = QHBoxLayout()
+        # ── Toolbar (بالای همه تب‌ها، مشترک) ────────────────────────────────
+        toolbar_frame = QFrame()
+        toolbar_frame.setStyleSheet(
+            f"QFrame{{background:{Theme.color('bg_card_alt')};"
+            f"border-bottom:1px solid {Theme.color('border')};padding:0px;}}"
+        )
+        btn_row_top = QHBoxLayout(toolbar_frame)
+        btn_row_top.setContentsMargins(12, 8, 12, 8)
+        btn_row_top.setSpacing(8)
         btn_r = QPushButton("🔄 Recalculate")
         btn_r.setObjectName("btn_secondary")
         btn_r.clicked.connect(self._load_stats)
@@ -673,23 +680,51 @@ class ManagementPanel(QMainWindow):
         btn_row_top.addWidget(btn_r)
         btn_row_top.addWidget(btn_setup)
         btn_row_top.addStretch()
-        layout.addLayout(btn_row_top)
+        outer.addWidget(toolbar_frame)
 
-        # ── Workload label ────────────────────────────────────────────────────
+        # ── Vertical Tab Widget ───────────────────────────────────────────────
+        stats_tabs = QTabWidget()
+        stats_tabs.setTabPosition(QTabWidget.West)
+        stats_tabs.setDocumentMode(True)
+        stats_tabs.setStyleSheet(f"""
+            QTabWidget::pane {{
+                border: none;
+                background: transparent;
+            }}
+            QTabBar::tab {{
+                background: {Theme.color('bg_card_alt')};
+                color: {Theme.color('text_sub')};
+                border: none;
+                border-right: 2px solid {Theme.color('border')};
+                padding: 14px 10px;
+                font-size: 12px;
+                min-width: 36px;
+                min-height: 70px;
+            }}
+            QTabBar::tab:selected {{
+                background: {Theme.color('bg_surface1')};
+                color: {Theme.color('accent')};
+                border-right: 2px solid {Theme.color('accent')};
+                font-weight: bold;
+            }}
+            QTabBar::tab:hover:!selected {{
+                background: {Theme.color('bg_surface0')};
+                color: {Theme.color('text')};
+            }}
+        """)
+
+        # ── Tab 1: Overview (لیبل‌ها + جدول) ────────────────────────────────
+        tab_overview = QWidget()
+        tab_overview.setStyleSheet("background:transparent;")
+        ov_layout = QVBoxLayout(tab_overview)
+        ov_layout.setContentsMargins(16, 14, 16, 14)
+        ov_layout.setSpacing(10)
+
         self.lbl_workload = QLabel()
         self.lbl_workload.setWordWrap(True)
         self.lbl_workload.setObjectName("lbl_stats")
-        layout.addWidget(self.lbl_workload)
+        ov_layout.addWidget(self.lbl_workload)
 
-        # ── ایجاد اسپلیتر عمودی بین جدول و بخش پایین ──────────────────────────
-        vertical_splitter = QSplitter(Qt.Vertical)
-        vertical_splitter.setHandleWidth(6)
-        vertical_splitter.setStyleSheet(f"""
-            QSplitter::handle {{ background:{Theme.color('bg_surface0')}; border-radius:3px; }}
-            QSplitter::handle:hover {{ background:{Theme.color('bg_surface1')}; }}
-        """)
-
-        # 1. جدول ددلاین (قسمت بالای اسپلیتر عمودی)
         self.deadline_table = QTableWidget()
         self.deadline_table.setColumnCount(7)
         self.deadline_table.setHorizontalHeaderLabels([
@@ -707,61 +742,43 @@ class ManagementPanel(QMainWindow):
         header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.deadline_table.setSizeAdjustPolicy(QAbstractScrollArea.AdjustToContents)
-        vertical_splitter.addWidget(self.deadline_table)
+        ov_layout.addWidget(self.deadline_table)
 
-        # 2. اسپلیتر افقی (Day Plan + Ranking) به عنوان بخش پایینی
-        horizontal_splitter = QSplitter(Qt.Horizontal)
-        horizontal_splitter.setHandleWidth(6)
-        horizontal_splitter.setStyleSheet(f"""
-            QSplitter::handle {{ background:{Theme.color('bg_surface0')}; border-radius:3px; }}
-            QSplitter::handle:hover {{ background:{Theme.color('bg_surface1')}; }}
-        """)
+        stats_tabs.addTab(tab_overview, "📊\nOverview")
 
-        # چپ: Day Plan
-        left = QWidget()
-        left.setStyleSheet("background:transparent;")
-        left_vl = QVBoxLayout(left)
-        left_vl.setContentsMargins(0, 0, 4, 0)
-        left_vl.setSpacing(6)
-        lbl_dp = QLabel("📅 Day Plan")
-        lbl_dp.setStyleSheet(f"color:{Theme.color('accent')}; font-size:13px; font-weight:bold; background:transparent;")
-        left_vl.addWidget(lbl_dp)
+        # ── Tab 2: Day Plan ───────────────────────────────────────────────────
+        tab_dayplan = QWidget()
+        tab_dayplan.setStyleSheet("background:transparent;")
+        dp_layout = QVBoxLayout(tab_dayplan)
+        dp_layout.setContentsMargins(16, 14, 16, 14)
+        dp_layout.setSpacing(0)
+
         self._dayplan_scroll = QScrollArea()
         self._dayplan_scroll.setWidgetResizable(True)
         self._dayplan_scroll.setFrameShape(QFrame.NoFrame)
-        self._dayplan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # غیرفعال اسکرول افقی
+        self._dayplan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._dayplan_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
-        left_vl.addWidget(self._dayplan_scroll)
+        dp_layout.addWidget(self._dayplan_scroll)
 
-        # راست: Ranking
-        right = QWidget()
-        right.setStyleSheet("background:transparent;")
-        right_vl = QVBoxLayout(right)
-        right_vl.setContentsMargins(4, 0, 0, 0)
-        right_vl.setSpacing(6)
-        lbl_rk = QLabel("🏆 Ranking")
-        lbl_rk.setStyleSheet(f"color:{Theme.color('accent')}; font-size:13px; font-weight:bold; background:transparent;")
-        right_vl.addWidget(lbl_rk)
+        stats_tabs.addTab(tab_dayplan, "📅\nDay Plan")
+
+        # ── Tab 3: Ranking ────────────────────────────────────────────────────
+        tab_ranking = QWidget()
+        tab_ranking.setStyleSheet("background:transparent;")
+        rk_layout = QVBoxLayout(tab_ranking)
+        rk_layout.setContentsMargins(16, 14, 16, 14)
+        rk_layout.setSpacing(0)
+
         self._ranking_scroll = QScrollArea()
         self._ranking_scroll.setWidgetResizable(True)
         self._ranking_scroll.setFrameShape(QFrame.NoFrame)
         self._ranking_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._ranking_scroll.setWidget(self._make_placeholder("Click 🔄 Recalculate to load."))
-        right_vl.addWidget(self._ranking_scroll)
+        rk_layout.addWidget(self._ranking_scroll)
 
-        horizontal_splitter.addWidget(left)
-        horizontal_splitter.addWidget(right)
-        # تنظیم نسبت عرض: راست 20% بزرگتر از چپ
-        horizontal_splitter.setStretchFactor(0, 10)
-        horizontal_splitter.setStretchFactor(1, 7)
+        stats_tabs.addTab(tab_ranking, "🏆\nRanking")
 
-        vertical_splitter.addWidget(horizontal_splitter)
-
-        # تنظیم ارتفاع اولیه برای دو بخش اسپلیتر عمودی (مثلاً جدول 40% و بخش پایین 60%)
-        vertical_splitter.setStretchFactor(0, 2)   # جدول
-        vertical_splitter.setStretchFactor(1, 3)   # بخش پایین (Day Plan + Ranking)
-
-        layout.addWidget(vertical_splitter)
+        outer.addWidget(stats_tabs)
         self._load_stats()
         return w
     
