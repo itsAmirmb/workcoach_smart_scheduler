@@ -462,6 +462,7 @@ class SlotOrderDialog(BaseDialog):
         self.lbl_sum = QLabel("")
         self.lbl_sum.setObjectName("summary")
         self.lbl_sum.setAlignment(Qt.AlignCenter)
+        self.lbl_sum.setStyleSheet("font-size:11px; background:transparent;")
         main.addWidget(self.lbl_sum)
 
         # ── Bottom buttons ────────────────────────────────────────────────────
@@ -493,7 +494,7 @@ class SlotOrderDialog(BaseDialog):
         bot.addWidget(btn_cancel)
         bot.addWidget(btn_reset)
         bot.addWidget(btn_anti)
-        bot.addWidget(self.btn_save_override)
+        # bot.addWidget(self.btn_save_override)
         bot.addStretch()
         bot.addWidget(btn_apply)
         main.addLayout(bot)
@@ -509,7 +510,7 @@ class SlotOrderDialog(BaseDialog):
         self._active_date = d
         schedule = self._get_schedule_for(d)
         self._populate(schedule)
-        self._refresh_mode_badge()
+        # self._refresh_mode_badge()
 
     def _nav_prev(self):
         self.nav_bar.go_prev()
@@ -519,26 +520,26 @@ class SlotOrderDialog(BaseDialog):
         self.nav_bar.go_next()
         self._load_day(self.nav_bar.current_date)
 
-    def _refresh_mode_badge(self):
-        if self._is_today():
-            has_override = False  # today never has "override" — it's the live session
-            text  = "🟢 Live session — changes apply immediately on ✅ Apply"
-            color = Theme.color("green")
-        else:
-            has_override = self._active_date in self._day_overrides
-            if has_override:
-                text  = "✏️ Custom order saved for this day"
-                color = Theme.color("accent")
-            else:
-                text  = "👁 Preview — use 💾 Save Override to persist changes"
-                color = Theme.color("text_sub")
+    # def _refresh_mode_badge(self):
+    #     if self._is_today():
+    #         has_override = False  # today never has "override" — it's the live session
+    #         text  = "🟢 Live session — changes apply immediately on ✅ Apply"
+    #         color = Theme.color("green")
+    #     else:
+    #         has_override = self._active_date in self._day_overrides
+    #         if has_override:
+    #             text  = "✏️ Custom order saved for this day"
+    #             color = Theme.color("accent")
+    #         else:
+    #             text  = "👁 Preview — use 💾 Save Override to persist changes"
+    #             color = Theme.color("text_sub")
 
-        self.lbl_mode.setText(text)
-        self.lbl_mode.setStyleSheet(
-            f"font-size:11px;color:{color};background:transparent;"
-        )
-        # Show Save Override only for future days
-        self.btn_save_override.setVisible(not self._is_today())
+    #     self.lbl_mode.setText(text)
+    #     self.lbl_mode.setStyleSheet(
+    #         f"font-size:11px;color:{color};background:transparent;"
+    #     )
+    #     # Show Save Override only for future days
+    #     self.btn_save_override.setVisible(not self._is_today())
 
     # ══════════════════════════════════════════════════════════════════════════
     # List rendering
@@ -811,7 +812,7 @@ class SlotOrderDialog(BaseDialog):
         overrides[self._active_date.isoformat()] = [copy.deepcopy(s) for s in schedule]
         self.engine._day_overrides = overrides
         self._day_overrides[self._active_date] = schedule  # local record
-        self._refresh_mode_badge()
+        # self._refresh_mode_badge()
 
         mb = QMessageBox(self); mb.setStyleSheet(Theme.get("msg"))
         mb.setWindowTitle("Saved")

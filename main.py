@@ -18,6 +18,8 @@ from widget               import DesktopWidget
 from panel                import ManagementPanel
 from theme                import Theme
 from session_persistence  import SessionPersistence, restore_engine
+from date_utils           import fmt_datetime as _fmt_dt
+
 
 
 import sys
@@ -322,7 +324,7 @@ class WorkCoachApp:
         try:
             from datetime import datetime as _dt
             saved_dt = _dt.fromisoformat(info["saved_at"])
-            saved_str = saved_dt.strftime("%H:%M  %Y/%m/%d")
+            saved_str = _fmt_dt(self.db, saved_dt)
         except Exception:
             saved_str = info.get("saved_at", "")
 

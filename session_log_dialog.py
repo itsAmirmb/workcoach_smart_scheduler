@@ -136,7 +136,7 @@ class _SessionLogMixin:
         self.tbl.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tbl.verticalHeader().setVisible(False)
         self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.tbl.setAlternatingRowColors(True)
         self.tbl.setStyleSheet(f"QTableWidget{{alternate-background-color:{Theme.color('bg_mantle')};}}")
         self.tbl.doubleClicked.connect(self._on_double_click)
