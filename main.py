@@ -16,7 +16,8 @@ from smart_scheduler      import SmartScheduler
 from timer_engine         import TimerEngine
 from widget               import DesktopWidget
 from panel                import ManagementPanel
-from theme import Theme
+from theme                import Theme
+from session_persistence  import SessionPersistence, restore_engine
 
 
 import sys
@@ -73,11 +74,12 @@ class WorkCoachApp:
         self.wm = WorkspaceManager()
 
         # Core objects — rebuilt on every workspace switch
-        self.db        = None
-        self.scheduler = None
-        self.engine    = None
-        self.widget    = None
-        self.panel     = None
+        self.db          = None
+        self.scheduler   = None
+        self.engine      = None
+        self.widget      = None
+        self.panel       = None
+        self.persistence = None   # SessionPersistence — ذخیره/بازیابی سشن
 
         self._boot_workspace()
 
@@ -101,7 +103,11 @@ class WorkCoachApp:
         self.db        = self.wm.current_db()
         Theme.apply(self.db)
         self.scheduler = SmartScheduler(self.db)
-        self.engine = TimerEngine(self.db, self.scheduler, logger=self.db.event_logger)
+        self.engine    = TimerEngine(self.db, self.scheduler, logger=self.db.event_logger)
+
+        # ── Session persistence ───────────────────────────────────────────
+        self.persistence = SessionPersistence(self.db._dir)
+        self._hook_persistence()
 
         if self.widget is None:
             self.widget = DesktopWidget(
@@ -114,6 +120,9 @@ class WorkCoachApp:
             self.widget._app_ref = self
             self.widget.setWindowIcon(app_icon())   # اطمینان از آیکون صحیح در taskbar
             self.widget.show()
+            # بررسی سشن ذخیره‌شده — فقط اولین بار (نه موقع workspace switch)
+            from PyQt5.QtCore import QTimer
+            QTimer.singleShot(500, self._check_resume)
         else:
             # Hot-swap: update widget's references and refresh UI
             self.widget.db     = self.db
@@ -132,6 +141,9 @@ class WorkCoachApp:
     def _switch_workspace(self, ws_id: str):
         """Stop engine, switch workspace, rebuild everything."""
         if self.engine and self.engine.state in ("running", "paused"):
+            # ذخیره سشن قبل از سوئیچ workspace
+            if self.persistence:
+                self.persistence.save(self.engine, force=True)
             self.engine.stop()
 
         self.wm.switch(ws_id)
@@ -251,9 +263,101 @@ class WorkCoachApp:
         elif self.engine.state == "paused":  self.engine.resume()
 
     def _quit(self):
+        # ذخیره سشن قبل از خروج
+        if self.engine and self.persistence:
+            if self.engine.state in ("running", "paused", "waiting"):
+                self.persistence.save(self.engine, force=True)
+            else:
+                self.persistence.clear()
         if self.engine: self.engine.stop()
         self.tray.hide()
         self.app.quit()
+
+    # ── Session Persistence Hooks ─────────────────────────────────────────────
+
+    def _hook_persistence(self):
+        """
+        به callbacks های engine وصل می‌شه تا به‌طور خودکار state ذخیره بشه.
+        هر بار که engine تغییر state می‌ده یا tick می‌زنه، ذخیره انجام می‌شه.
+        """
+        pers = self.persistence
+        eng  = self.engine
+        if not pers:
+            return
+
+        _orig_tick         = eng.on_tick
+        _orig_state_change = eng.on_state_change
+
+        def _on_tick(elapsed, total, slot):
+            # هر N ثانیه ذخیره (throttle داخل save() مدیریت می‌شه)
+            pers.save(eng)
+            if _orig_tick:
+                _orig_tick(elapsed, total, slot)
+
+        def _on_state_change(new_state):
+            if new_state in ("running", "paused", "waiting"):
+                pers.save(eng, force=True)
+            elif new_state in ("finished", "idle"):
+                pers.clear()          # سشن تموم شد → snapshot لازم نیست
+            if _orig_state_change:
+                _orig_state_change(new_state)
+
+        eng.on_tick         = _on_tick
+        eng.on_state_change = _on_state_change
+
+    def _check_resume(self):
+        """
+        بررسی می‌کنه آیا snapshot ذخیره‌شده‌ای وجود داره.
+        اگه بله، به کاربر پیشنهاد resume می‌ده.
+        باید بعد از ساخته شدن widget صدا زده بشه.
+        """
+        if not self.persistence or not self.persistence.has_snapshot():
+            return
+
+        info = self.persistence.snapshot_info()
+        if not info:
+            return
+
+        # فرمت زمان ذخیره
+        try:
+            from datetime import datetime as _dt
+            saved_dt = _dt.fromisoformat(info["saved_at"])
+            saved_str = saved_dt.strftime("%H:%M  %Y/%m/%d")
+        except Exception:
+            saved_str = info.get("saved_at", "")
+
+        state_fa = {"paused": "مکث‌شده", "running": "در حال اجرا",
+                    "waiting": "انتظار تأیید"}.get(info["state"], info["state"])
+
+        msg = (
+            f"یک سشن کاری ذخیره‌شده پیدا شد:\n\n"
+            f"  🕐 ذخیره شده در:  {saved_str}\n"
+            f"  📊 وضعیت:  {state_fa}\n"
+            f"  ✅ اسلات‌های کامل: {info['work_done']} از {info['work_total']}\n\n"
+            f"آیا می‌خواهید سشن را ادامه دهید؟"
+        )
+
+        from PyQt5.QtWidgets import QMessageBox
+        reply = QMessageBox.question(
+            self.widget,
+            "ادامه سشن قبلی",
+            msg,
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+
+        if reply == QMessageBox.Yes:
+            snapshot = self.persistence.load()
+            if snapshot and restore_engine(self.engine, snapshot):
+                self.persistence.clear()         # snapshot خوانده شد
+                self._hook_persistence()         # hook مجدد (engine reset شده)
+                # اعلام به widget که state تغییر کرده
+                if self.engine.on_state_change:
+                    self.engine.on_state_change("paused")
+            else:
+                self.persistence.clear()
+        else:
+            self.persistence.clear()
 
     def run(self) -> int:
         return self.app.exec_()

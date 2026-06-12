@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import (
     QCheckBox, QMessageBox,
     QFrame, QProgressBar,
     QInputDialog, QListWidget, QListWidgetItem,
-    QAbstractItemView, QTabWidget,
+    QAbstractItemView, QTabWidget, QSizePolicy,
 )
 from PyQt5.QtCore import Qt, QDateTime
 from db_manager import DatabaseManager
@@ -828,6 +828,44 @@ class CategoryManagerDialog(BaseDialog):
 # Task Dialog
 # ══════════════════════════════════════════════════════════════════════════════
 
+import re as _re
+
+def _parse_batch_entries(raw: str) -> list:
+    """
+    متن batch رو parse می‌کنه و لیستی از (title, minutes|None) برمی‌گردونه.
+
+    قوانین:
+      - آیتم‌ها با  ,  از هم جدا می‌شن
+      - اگه آخر هر آیتم  [N]  باشه → N دقیقه برای اون تسک
+      - فضاهای اضافه trim می‌شن
+      - آیتم‌های خالی نادیده گرفته می‌شن
+
+    مثال ورودی:
+        "درس 1 آب, درس 2 آتش [45], درس 3 هلو [90], درس 4 خاک"
+
+    خروجی:
+        [("درس 1 آب", None), ("درس 2 آتش", 45), ("درس 3 هلو", 90), ("درس 4 خاک", None)]
+    """
+    _DURATION_RE = _re.compile(r'\[(\d+)\]\s*$')
+    results = []
+    # هم comma هم newline (Enter) به عنوان جداکننده قبول می‌شن
+    raw = raw.replace("\r\n", ",").replace("\r", ",").replace("\n", ",")
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        m = _DURATION_RE.search(part)
+        if m:
+            minutes = int(m.group(1))
+            title   = _DURATION_RE.sub("", part).strip()
+        else:
+            minutes = None
+            title   = part
+        if title:
+            results.append((title, minutes))
+    return results
+
+
 class TaskDialog(BaseDialog):
 
     def __init__(self, db:DatabaseManager, task_id:str=None, preset_category:str="", parent=None):
@@ -837,33 +875,71 @@ class TaskDialog(BaseDialog):
                          icon="✏️" if self._is_edit else "➕")
         self.db   = db; self.task_id = task_id
         self.task = db.get_task_by_id(task_id) if task_id else None
-        self.setMinimumWidth(420)
+        self.setFixedWidth(460)
+        self.setMinimumHeight(580)
+
         self._build_ui(); self._apply_style()
         if self.task: self._populate()
         elif preset_category: self.inp_category.setCurrentText(preset_category)
 
     def _build_ui(self):
-        from PyQt5.QtWidgets import QFormLayout, QWidget
-        wrapper = QWidget()
-        layout = QFormLayout(wrapper); layout.setSpacing(12); layout.setContentsMargins(20,20,20,20)
-        self.content_layout.addWidget(wrapper)
+        from PyQt5.QtWidgets import QFormLayout, QWidget, QScrollArea
+        from PyQt5.QtCore import QPropertyAnimation, QEasingCurve
 
-        self.inp_title    = QLineEdit(); self.inp_title.setPlaceholderText("Task title")
-        self.inp_est      = QSpinBox();  self.inp_est.setRange(1,600); self.inp_est.setSuffix(" min"); self.inp_est.setValue(30)
+        # ── ساختار کلی ────────────────────────────────────────────────────────
+        # content_layout (vbox از BaseDialog)
+        #   ├── scroll_area  ← فرم اصلی اینجاست، اسکرول میشه
+        #   └── btn_bar      ← دکمه‌های Save/Cancel همیشه ثابت پایین
+
+        # ── ScrollArea ────────────────────────────────────────────────────────
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._scroll.setStyleSheet("QScrollArea{background:transparent;border:none;}")
+
+        wrapper = QWidget()
+        wrapper.setStyleSheet("background:transparent;")
+        layout = QFormLayout(wrapper)
+        layout.setSpacing(12)
+        layout.setContentsMargins(20, 16, 20, 12)
+
+        self._scroll.setWidget(wrapper)
+        self.content_layout.addWidget(self._scroll, stretch=1)
+
+        # ── دکمه‌های ثابت پایین (خارج از scroll) ─────────────────────────────
+        _sep_line = QFrame(); _sep_line.setFrameShape(QFrame.HLine)
+        _sep_line.setStyleSheet(f"color:{Theme.color('border')};")
+        self.content_layout.addWidget(_sep_line, stretch=0)
+
+        btn_bar = QWidget()
+        _bb = QHBoxLayout(btn_bar)
+        _bb.setContentsMargins(20, 10, 20, 14)
+        _bb.setSpacing(8)
+        btn_save   = QPushButton("💾 Save");  btn_save.setObjectName("btn_primary")
+        btn_save.setDefault(True);            btn_save.clicked.connect(self._save)
+        btn_cancel = QPushButton("Cancel");   btn_cancel.setObjectName("btn_secondary"); btn_cancel.clicked.connect(self.reject)
+        _bb.addWidget(btn_save)
+        _bb.addWidget(btn_cancel)
+        self.content_layout.addWidget(btn_bar, stretch=0)
+
+        # ── ویجت‌های فرم ──────────────────────────────────────────────────────
+        self.inp_est = QSpinBox()
+        self.inp_est.setRange(1, 600); self.inp_est.setSuffix(" min"); self.inp_est.setValue(30)
+
         self.inp_priority = QComboBox()
-        for k,v in {1:"🟢 Low",2:"🔵 Medium",3:"🟠 High",4:"🔴 Urgent"}.items():
+        for k, v in {1: "🟢 Low", 2: "🔵 Medium", 3: "🟠 High", 4: "🔴 Urgent"}.items():
             self.inp_priority.addItem(v, k)
         self.inp_priority.setCurrentIndex(1)
 
         from date_utils import is_jalali_enabled
         self._use_jalali = is_jalali_enabled(self.db)
 
-        # ── Deadline widget — میلادی یا شمسی بسته به تنظیمات ──────────────────
         self.inp_deadline = QDateTimeEdit(QDateTime.currentDateTime())
         self.inp_deadline.setDisplayFormat("yyyy/MM/dd  HH:mm")
         self.inp_deadline.setCalendarPopup(True)
 
-        # ── Jalali date picker — یک فیلد متنی ساده ─────────────────────────────
         import jdatetime as _jdt
         _jnow = _jdt.date.today()
         _default_jalali = f"{_jnow.year}/{_jnow.month:02d}/{_jnow.day:02d}  23:59"
@@ -879,46 +955,152 @@ class TaskDialog(BaseDialog):
 
         self.inp_category = QComboBox(); self.inp_category.setEditable(True)
         self.inp_category.setPlaceholderText("Select or type group name...")
-        existing = sorted({t.get("category","General") or "General" for t in self.db.get_all_tasks()} |
-                          set(self.db.get_categories()))
+        existing = sorted(
+            {t.get("category", "General") or "General" for t in self.db.get_all_tasks()} |
+            set(self.db.get_categories())
+        )
         for c in existing: self.inp_category.addItem(c)
 
-        self.inp_notes = QTextEdit(); self.inp_notes.setPlaceholderText("Notes (optional)"); self.inp_notes.setMaximumHeight(80)
+        self.inp_notes = QTextEdit()
+        self.inp_notes.setPlaceholderText("Notes (optional)")
+        self.inp_notes.setFixedHeight(72)
 
-        # order در کتگوری
         self.spin_order = QSpinBox()
-        self.spin_order.setRange(1, 999)
-        self.spin_order.setValue(1)
-        self.spin_order.setToolTip("Order within category — lower = earlier prerequisite. Use ↑↓ buttons in task list to adjust.")
-
-        # بعد از layout.addRow("", self.chk_exclude) اضافه شود:
-        self.spin_copies = QSpinBox()
-        self.spin_copies.setRange(1, 20)
-        self.spin_copies.setValue(1)
-        self.spin_copies.setToolTip("Number of copies to create (including this one). Titles will be numbered.")
-        layout.addRow("Number of copies:", self.spin_copies)
+        self.spin_order.setRange(1, 999); self.spin_order.setValue(1)
+        self.spin_order.setToolTip("Order within category — lower = earlier prerequisite.")
 
         self.chk_exclude = QCheckBox("Exclude from schedule (won't appear in daily plan)")
         self.chk_exclude.setChecked(True)
 
-        layout.addRow("Title *:",      self.inp_title)
-        layout.addRow("Estimated *:",  self.inp_est)
-        layout.addRow("Priority:",     self.inp_priority)
-        layout.addRow("Deadline:",     self.inp_deadline)
-        layout.addRow("",              self._jalali_row)
-        layout.addRow("Category:",     self.inp_category)
-        layout.addRow("Order in cat:", self.spin_order)
-        layout.addRow("Notes:",        self.inp_notes)
-        layout.addRow("", self.chk_exclude)
+        # ── Adaptive Stack (title / batch textarea) ───────────────────────────
+        from PyQt5.QtWidgets import QStackedWidget as _QSW
+        class _AdaptiveStack(_QSW):
+            def sizeHint(self):
+                w = self.currentWidget()
+                return w.sizeHint() if w else super().sizeHint()
+            def minimumSizeHint(self):
+                w = self.currentWidget()
+                return w.minimumSizeHint() if w else super().minimumSizeHint()
 
+        self.inp_title = QLineEdit()
+        self.inp_title.setPlaceholderText("Task title")
+        self.inp_title.setFixedHeight(32)
 
-        btn_row = QHBoxLayout()
-        btn_save   = QPushButton("💾 Save"); btn_save.setObjectName("btn_primary"); btn_save.clicked.connect(self._save)
-        btn_save.setDefault(True)
-        btn_cancel = QPushButton("Cancel"); btn_cancel.clicked.connect(self.reject)
-        btn_row.addWidget(btn_save); btn_row.addWidget(btn_cancel)
-        layout.addRow(btn_row)
+        self.inp_batch_text = QTextEdit()
+        self.inp_batch_text.setPlaceholderText("درس 1 آب [30]\nدرس 2 آتش [45]\nدرس 3 هلو")
+        self.inp_batch_text.setMinimumHeight(90)
+        self.inp_batch_text.setMaximumHeight(150)
 
+        self._title_stack = _AdaptiveStack()
+        self._title_stack.addWidget(self.inp_title)
+        self._title_stack.addWidget(self.inp_batch_text)
+        self._title_stack.setCurrentIndex(0)
+        self._title_stack.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+
+        # ── More Options panel (collapsed با maxHeight=0) ─────────────────────
+        self._more_options_visible = False
+
+        self._more_panel = QWidget()
+        self._more_panel.setMaximumHeight(0)
+        self._more_panel.setStyleSheet(
+            f"QWidget     {{ background:{Theme.color('bg_surface0')}; border-radius:6px; }}"
+            f"QCheckBox   {{ background:transparent; border:none; color:{Theme.color('text')}; }}"
+            f"QLabel      {{ background:transparent; border:none; color:{Theme.color('text_muted')}; font-size:12px; }}"
+            f"QSpinBox    {{ background:{Theme.color('bg_surface1')}; color:{Theme.color('text')};"
+            f"               border:1px solid {Theme.color('border')}; border-radius:4px; padding:2px 4px; }}"
+        )
+        _mp = QVBoxLayout(self._more_panel)
+        _mp.setContentsMargins(10, 8, 10, 8)
+        _mp.setSpacing(8)
+
+        _sep = QFrame(); _sep.setFrameShape(QFrame.HLine)
+        _sep.setStyleSheet(f"background:{Theme.color('border')};max-height:1px;border:none;")
+        _mp.addWidget(_sep)
+
+        self.chk_batch_text = QCheckBox("📋 Batch mode")
+        self.chk_batch_text.setToolTip(
+            "Batch mode: enter multiple task names.\n"
+            "Separate with comma or newline.\n"
+            "Append [N] for custom duration (minutes).\n\n"
+            "Example:\n  درس 1 آب [30]\n  درس 2 آتش [45]\n  درس 3 هلو"
+        )
+        _mp.addWidget(self.chk_batch_text)
+
+        _copies_row = QHBoxLayout(); _copies_row.setSpacing(8)
+        _copies_lbl = QLabel("Number of copies:")
+        self.spin_copies = QSpinBox()
+        self.spin_copies.setRange(1, 20); self.spin_copies.setValue(1); self.spin_copies.setFixedWidth(70)
+        self.spin_copies.setToolTip("Number of copies to create. Titles will be numbered.")
+        _copies_row.addWidget(_copies_lbl); _copies_row.addWidget(self.spin_copies); _copies_row.addStretch()
+        _mp.addLayout(_copies_row)
+
+        # اندازه واقعی panel
+        self._more_panel.adjustSize()
+        self._more_panel_full_h = max(self._more_panel.sizeHint().height(), 80)
+
+        # ── انیمیشن ───────────────────────────────────────────────────────────
+        self._anim = QPropertyAnimation(self._more_panel, b"maximumHeight")
+        self._anim.setDuration(180)
+        self._anim.setEasingCurve(QEasingCurve.InOutQuad)
+
+        # ── More Options toggle button ────────────────────────────────────────
+        self._btn_more = QPushButton("▸  More options")
+        self._btn_more.setObjectName("btn_more_options")
+        self._btn_more.setCursor(Qt.PointingHandCursor)
+        self._btn_more.setFixedHeight(22)
+        self._btn_more.setStyleSheet(
+            f"QPushButton#btn_more_options {{"
+            f"  background:transparent; border:none;"
+            f"  color:{Theme.color('text_muted')}; font-size:11px; text-align:left; padding:0 2px;"
+            f"}}"
+            f"QPushButton#btn_more_options:hover {{ color:{Theme.color('accent')}; }}"
+        )
+
+        # wrapper برای more_panel — hide کامل فضا رو آزاد میکنه
+        self._more_wrap = QWidget()
+        self._more_wrap.setStyleSheet("background:transparent;")
+        _mw = QVBoxLayout(self._more_wrap)
+        _mw.setContentsMargins(0, 0, 0, 0)
+        _mw.setSpacing(0)
+        _mw.addWidget(self._more_panel)
+        self._more_wrap.setVisible(False)
+
+        def _toggle_more():
+            self._more_options_visible = not self._more_options_visible
+            self._btn_more.setText("▾  More options" if self._more_options_visible else "▸  More options")
+            if not self._more_options_visible and self.chk_batch_text.isChecked():
+                self.chk_batch_text.setChecked(False)
+            self._more_wrap.setVisible(self._more_options_visible)
+            if self._more_options_visible:
+                self._anim.stop()
+                self._anim.setStartValue(0)
+                self._anim.setEndValue(self._more_panel_full_h)
+                self._anim.start()
+            else:
+                self._more_panel.setMaximumHeight(0)
+
+        self._btn_more.clicked.connect(_toggle_more)
+
+        def _toggle_batch_text(checked: bool):
+            self._title_stack.setCurrentIndex(1 if checked else 0)
+            self._title_stack.updateGeometry()
+            self.inp_est.setEnabled(not checked)
+            self.spin_copies.setEnabled(not checked)
+
+        self.chk_batch_text.toggled.connect(_toggle_batch_text)
+
+        # ── چیدمان فرم ───────────────────────────────────────────────────────
+        layout.addRow("Title *:",       self._title_stack)
+        layout.addRow("",               self._btn_more)
+        layout.addRow("",               self._more_wrap)
+        layout.addRow("Estimated *:",   self.inp_est)
+        layout.addRow("Priority:",      self.inp_priority)
+        layout.addRow("Deadline:",      self.inp_deadline)
+        layout.addRow("",               self._jalali_row)
+        layout.addRow("Category:",      self.inp_category)
+        layout.addRow("Order in cat:",  self.spin_order)
+        layout.addRow("Notes:",         self.inp_notes)
+        layout.addRow("",               self.chk_exclude)
     def _populate(self):
         t = self.task
         self.inp_title.setText(t.get("title",""))
@@ -947,14 +1129,17 @@ class TaskDialog(BaseDialog):
         if t.get("order"):
             self.spin_order.setValue(t["order"])
 
-        self.spin_copies.setEnabled(False)
-        self.spin_copies.setToolTip("Cannot change number of copies when editing an existing task")
+        # در حالت edit، more options (batch + copies) کاملاً مخفی میشه
+        self._btn_more.setVisible(False)
+        self._more_wrap.setVisible(False)
 
 
 
     def _save(self):
         title = self.inp_title.text().strip()
-        if not title:
+
+        # ── اعتبارسنجی: حالت normal بدون batch ───────────────────────────────
+        if not self.chk_batch_text.isChecked() and not title:
             mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
             mb.setWindowTitle("Error"); mb.setText("Title cannot be empty"); mb.exec_()
             return
@@ -969,34 +1154,67 @@ class TaskDialog(BaseDialog):
                 deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
         else:
             deadline = self.inp_deadline.dateTime().toString("yyyy-MM-ddTHH:mm:ss")
+
         priority = self.inp_priority.currentData()
         category = self.inp_category.currentText().strip() or "General"
-        notes = self.inp_notes.toPlainText().strip()
+        notes    = self.inp_notes.toPlainText().strip()
         excluded = self.chk_exclude.isChecked()
-        copies = self.spin_copies.value()
-        order  = self.spin_order.value()
+        order    = self.spin_order.value()
+        default_est = self.inp_est.value()
 
-        if self.task_id:  # حالت ویرایش
-            self.db.update_task(self.task_id, title=title, estimated_minutes=self.inp_est.value(),
-                                priority=priority, deadline=deadline, category=category,
-                                notes=notes, excluded=excluded, order=order)
-        else:  # حالت جدید
-            for i in range(1, copies + 1):
-                if copies == 1:
-                    new_title = title
-                else:
-                    new_title = f"{title} ({i})"
+        if self.task_id:  # ── حالت ویرایش (batch اینجا غیرفعاله) ────────────
+            self.db.update_task(self.task_id, title=title,
+                                estimated_minutes=default_est,
+                                priority=priority, deadline=deadline,
+                                category=category, notes=notes,
+                                excluded=excluded, order=order)
+
+        elif self.chk_batch_text.isChecked():  # ── حالت Batch Text ───────────
+            raw = self.inp_batch_text.toPlainText().strip()
+            if not raw:
+                mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
+                mb.setWindowTitle("Error")
+                mb.setText("Please enter at least one task name.")
+                mb.exec_()
+                return
+
+            entries = _parse_batch_entries(raw)
+            if not entries:
+                mb = QMessageBox(self); mb.setStyleSheet(DARK_MSG())
+                mb.setWindowTitle("Error")
+                mb.setText("No valid task names found.\nMake sure names are separated by commas.")
+                mb.exec_()
+                return
+
+            for i, (entry_title, entry_minutes) in enumerate(entries):
                 self.db.add_task(
-                    title=new_title,
-                    estimated_minutes=self.inp_est.value(),
-                    priority=priority,
-                    deadline=deadline,
-                    category=category,
-                    notes=notes,
-                    excluded=excluded,
-                    order=order + (i - 1),  # هر کپی order جداگانه می‌گیره
+                    title              = entry_title,
+                    estimated_minutes  = entry_minutes if entry_minutes else default_est,
+                    priority           = priority,
+                    deadline           = deadline,
+                    category           = category,
+                    notes              = notes,
+                    excluded           = excluded,
+                    order              = order + i,
                 )
             self.db._migrate_orders()
+
+        else:  # ── حالت Normal با copies ─────────────────────────────────────
+            copies = self.spin_copies.value()
+            for i in range(1, copies + 1):
+                new_title = title if copies == 1 else f"{title} ({i})"
+                self.db.add_task(
+                    title              = new_title,
+                    estimated_minutes  = default_est,
+                    priority           = priority,
+                    deadline           = deadline,
+                    category           = category,
+                    notes              = notes,
+                    excluded           = excluded,
+                    order              = order + (i - 1),
+                )
+            self.db._migrate_orders()
+
         self.accept()
 
     def _apply_style(self):
