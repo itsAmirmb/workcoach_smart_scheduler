@@ -27,9 +27,8 @@ from theme import Theme
 from base_dialog import BaseDialog
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Style
+# Style helpers
 # ─────────────────────────────────────────────────────────────────────────────
-
 
 
 def COLORS() -> dict:
@@ -91,46 +90,36 @@ def _card_widget(kv_pairs: list[tuple[str, str, str]]) -> QFrame:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Main Dialog
+# Shared Logic Mixin
 # ─────────────────────────────────────────────────────────────────────────────
 
-class SessionLogDialog(BaseDialog):
+class _SessionLogMixin:
+    """
+    All tab-building and data-loading logic shared between
+    SessionLogDialog (popup) and SessionLogWidget (embedded tab).
 
-    def __init__(self, logger: EventLogger, db=None, parent=None):
-        super().__init__(parent, title="Session Logs & Analytics", icon="📊", show_minimize=True)
-        self.logger = logger
-        self.db     = db
-        self.engine = ReportEngine(logger, db=db)
+    Requires subclass to set self.logger, self.db, self.engine
+    before calling _build_tabs(layout).
+    """
 
-        self.setMinimumSize(960, 640)
-        self.setStyleSheet(Theme.get("log"))
-        self._build()
-        self._load_list()
-
-    # ── Shell ─────────────────────────────────────────────────────────────────
-
-    def _build(self):
-        main = self.content_layout
-        main.setContentsMargins(20, 16, 20, 16); main.setSpacing(12)
-
+    def _build_tabs(self, layout: QVBoxLayout):
+        """Add title + tab widget + refresh button to *layout*."""
         title = QLabel("📊 Session Logs & Analytics")
         title.setFont(QFont("Segoe UI", 16, QFont.Bold))
         title.setStyleSheet(f"color:{Theme.color('accent')};")
-        main.addWidget(title)
+        layout.addWidget(title)
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_list_tab(),   "📋 Sessions")
         self.tabs.addTab(self._build_detail_tab(), "🔍 Detail")
         self.tabs.addTab(self._build_period_tab(), "📈 Period")
-        main.addWidget(self.tabs)
+        layout.addWidget(self.tabs)
 
-        bar = QHBoxLayout()
+        bar   = QHBoxLayout()
         btn_r = QPushButton("🔄 Refresh"); btn_r.setObjectName("btn_secondary")
         btn_r.clicked.connect(self._load_list)
-        btn_c = QPushButton("Close"); btn_c.setObjectName("btn_primary")
-        btn_c.clicked.connect(self.accept)
-        bar.addWidget(btn_r); bar.addStretch(); bar.addWidget(btn_c)
-        main.addLayout(bar)
+        bar.addWidget(btn_r); bar.addStretch()
+        layout.addLayout(bar)
 
     # ── Tab 1: Session List ───────────────────────────────────────────────────
 
@@ -502,3 +491,62 @@ class SessionLogDialog(BaseDialog):
                 self._period_vl.addLayout(row)
 
         self._period_vl.addStretch()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Dialog (popup — backward compatible)
+# ─────────────────────────────────────────────────────────────────────────────
+
+class SessionLogDialog(_SessionLogMixin, BaseDialog):
+
+    def __init__(self, logger: EventLogger, db=None, parent=None):
+        super().__init__(parent, title="Session Logs & Analytics", icon="📊", show_minimize=True)
+        self.logger = logger
+        self.db     = db
+        self.engine = ReportEngine(logger, db=db)
+
+        self.setMinimumSize(960, 640)
+        self.setStyleSheet(Theme.get("log"))
+        self._build()
+        self._load_list()
+
+    def _build(self):
+        main = self.content_layout
+        main.setContentsMargins(20, 16, 20, 16); main.setSpacing(12)
+        self._build_tabs(main)
+
+        # Close button — dialog only
+        bar   = QHBoxLayout()
+        btn_c = QPushButton("Close"); btn_c.setObjectName("btn_primary")
+        btn_c.clicked.connect(self.accept)
+        bar.addStretch(); bar.addWidget(btn_c)
+        main.addLayout(bar)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Embeddable Widget (for use inside a tab/panel — no dialog chrome)
+# ─────────────────────────────────────────────────────────────────────────────
+
+class SessionLogWidget(_SessionLogMixin, QWidget):
+    """Drop-in widget version — embed directly into any QTabWidget or layout."""
+
+    def __init__(self, logger: EventLogger, db=None, parent=None):
+        super().__init__(parent)
+        self.logger = logger
+        self.db     = db
+        self.engine = ReportEngine(logger, db=db)
+
+        self.setStyleSheet(Theme.get("log"))
+        main = QVBoxLayout(self)
+        main.setContentsMargins(20, 16, 20, 16); main.setSpacing(12)
+        self._build_tabs(main)
+        self._load_list()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Factory — used by panel.py: build_session_log_widget(...)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def build_session_log_widget(logger: EventLogger, db=None, parent=None) -> SessionLogWidget:
+    """Return an embeddable SessionLogWidget — called by panel._build_logs_tab()."""
+    return SessionLogWidget(logger, db=db, parent=parent)

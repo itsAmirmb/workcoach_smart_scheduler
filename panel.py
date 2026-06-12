@@ -74,6 +74,7 @@ class ManagementPanel(QMainWindow):
         tabs = QTabWidget()
         tabs.addTab(self._build_tasks_tab(),    "📋 Tasks")
         tabs.addTab(self._build_stats_tab(),    "📊 Stats")
+        tabs.addTab(self._build_logs_tab(),     "🗒️ Session Log")
         tabs.addTab(self._build_settings_tab(), "⚙️ Settings")
         root_layout.addWidget(tabs)
 
@@ -176,24 +177,16 @@ class ManagementPanel(QMainWindow):
         btn_add      = tb("➕ New Task", True)
         btn_cat_mgr  = tb("📦 Manage Categories")
         btn_refresh  = tb("🔄")
-        btn_progress = tb("✏️ Edit Progress")
         btn_expand   = tb("⊞ Expand All")
         btn_collapse = tb("⊟ Collapse All")
-
-        #log start
-        btn_logs = QPushButton("📊 Session Logs")
-        btn_logs.setObjectName("btn_secondary")
-        btn_logs.clicked.connect(self._open_logs)
-        #log end
 
         btn_add.clicked.connect(lambda: self._open_add_dialog())
         btn_cat_mgr.clicked.connect(self._open_category_manager)
         btn_refresh.clicked.connect(self._refresh)
-        btn_progress.clicked.connect(self._open_progress_edit)
         btn_expand.clicked.connect(lambda: [g.expand() for g in self._group_widgets])
         btn_collapse.clicked.connect(lambda: [g.collapse() for g in self._group_widgets])
 
-        for b in (btn_add, btn_cat_mgr, btn_refresh, btn_progress, btn_expand, btn_collapse, btn_logs):
+        for b in (btn_add, btn_cat_mgr, btn_refresh, btn_expand, btn_collapse):
             toolbar.addWidget(b)
         toolbar.addStretch()
         outer.addLayout(toolbar)
@@ -659,18 +652,6 @@ class ManagementPanel(QMainWindow):
             self.db.update_task(task_id, status="in_progress",
                                 progress_percent=dlg.intValue(), completed_at=None)
             self._load_tasks()
-
-    def _open_progress_edit(self):
-        from session_review import SessionReviewDialog
-        dlg = SessionReviewDialog(self.db, worked_task_ids=None, parent=self,
-            title="✏️ Edit Task Progress", subtitle="Adjust progress for any task")
-        dlg.exec_(); self._load_tasks()
-
-    def _open_logs(self):
-        from session_log_dialog import SessionLogDialog
-        dlg = SessionLogDialog(self.db.event_logger, db=self.db, parent=self)
-        dlg.setWindowModality(Qt.NonModal)
-        dlg.show()
 
     # ── Category actions ──────────────────────────────────────────────────────
 
@@ -1396,6 +1377,10 @@ class ManagementPanel(QMainWindow):
         self._populate_ranking()
 
     # ── Settings Tab (enhanced with full sound customization) ─────────────────
+
+    def _build_logs_tab(self) -> QWidget:
+        from session_log_dialog import build_session_log_widget
+        return build_session_log_widget(self.db.event_logger, db=self.db, parent=self)
 
     def _build_settings_tab(self) -> QWidget:
         from sound_manager import SoundManager, SYSTEM_SOUND_LABELS, DEFAULT_SOUNDS, get_builtin_sound, BUILTIN_WAV_NAMES
