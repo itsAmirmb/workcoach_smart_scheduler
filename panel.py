@@ -141,12 +141,17 @@ class ManagementPanel(TasksMixin, StatsMixin, SettingsMixin, QMainWindow):
 
     def _build_logs_tab(self) -> QWidget:
         from session_log_dialog import build_session_log_widget
-        return build_session_log_widget(self.db.event_logger, db=self.db, parent=self)
+        self._logs_widget = build_session_log_widget(self.db.event_logger, db=self.db, parent=self)
+        return self._logs_widget
 
     # ── Style ─────────────────────────────────────────────────────────────────
 
     def _apply_style(self):
         self.setStyleSheet(Theme.get("panel"))
+
+        if hasattr(self, "_logs_widget") and self._logs_widget is not None:
+            self._logs_widget.refresh_theme()
+
         p = Theme.color
         self.deadline_table.setStyleSheet(f"""
             QTableWidget {{

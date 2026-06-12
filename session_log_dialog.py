@@ -542,6 +542,15 @@ class SessionLogWidget(_SessionLogMixin, QWidget):
         self._build_tabs(main)
         self._load_list()
 
+    def refresh_theme(self):
+        """Re-apply theme styles — call this whenever the app theme changes."""
+        self.setStyleSheet(Theme.get("log"))
+        if hasattr(self, "tbl"):
+            self.tbl.setStyleSheet(
+                f"QTableWidget{{alternate-background-color:{Theme.color('bg_mantle')};}}"
+            )
+        self._load_list()
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Factory — used by panel.py: build_session_log_widget(...)
