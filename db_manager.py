@@ -150,6 +150,7 @@ class DatabaseManager:
             sorted_tasks = sorted(
                 cat_tasks,
                 key=lambda t: (
+                    1 if t.get("excluded") else 0,   # excluded همیشه آخر
                     t.get("order") or 9999,
                     -t.get("priority", 2),
                     t.get("created_at", ""),

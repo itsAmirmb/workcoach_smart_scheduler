@@ -875,7 +875,7 @@ class TaskDialog(BaseDialog):
                          icon="✏️" if self._is_edit else "➕")
         self.db   = db; self.task_id = task_id
         self.task = db.get_task_by_id(task_id) if task_id else None
-        self.setFixedWidth(460)
+        self.setFixedWidth(460)       
         self.setMinimumHeight(580)
 
         self._build_ui(); self._apply_style()
@@ -1089,10 +1089,18 @@ class TaskDialog(BaseDialog):
 
         self.chk_batch_text.toggled.connect(_toggle_batch_text)
 
+        # ── container برای btn_more + more_wrap بدون spacing اضافه ────────────
+        _more_container = QWidget()
+        _more_container.setStyleSheet("background:transparent;")
+        _mc = QVBoxLayout(_more_container)
+        _mc.setContentsMargins(0, 0, 0, 0)
+        _mc.setSpacing(0)
+        _mc.addWidget(self._btn_more)
+        _mc.addWidget(self._more_wrap)
+
         # ── چیدمان فرم ───────────────────────────────────────────────────────
         layout.addRow("Title *:",       self._title_stack)
-        layout.addRow("",               self._btn_more)
-        layout.addRow("",               self._more_wrap)
+        layout.addRow("",               _more_container)
         layout.addRow("Estimated *:",   self.inp_est)
         layout.addRow("Priority:",      self.inp_priority)
         layout.addRow("Deadline:",      self.inp_deadline)
@@ -1134,6 +1142,17 @@ class TaskDialog(BaseDialog):
         self._more_wrap.setVisible(False)
 
 
+
+    def _push_excluded_to_end(self, category: str):
+        """تسک‌های excluded رو به آخر کتگوری میبره تا order اکتیو‌ها کوچکتر باشه."""
+        all_tasks = self.db.get_all_tasks()
+        cat_tasks = sorted(
+            [t for t in all_tasks if t.get("category", "General") == category],
+            key=lambda t: t.get("order", 9999)
+        )
+        active   = [t["id"] for t in cat_tasks if not t.get("excluded")]
+        excluded = [t["id"] for t in cat_tasks if t.get("excluded")]
+        self.db.reorder_tasks_in_category(category, active + excluded)
 
     def _save(self):
         title = self.inp_title.text().strip()
@@ -1198,6 +1217,7 @@ class TaskDialog(BaseDialog):
                     order              = order + i,
                 )
             self.db._migrate_orders()
+            self._push_excluded_to_end(category)
 
         else:  # ── حالت Normal با copies ─────────────────────────────────────
             copies = self.spin_copies.value()
@@ -1214,6 +1234,7 @@ class TaskDialog(BaseDialog):
                     order              = order + (i - 1),
                 )
             self.db._migrate_orders()
+            self._push_excluded_to_end(category)
 
         self.accept()
 
