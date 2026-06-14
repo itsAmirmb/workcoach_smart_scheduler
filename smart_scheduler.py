@@ -510,23 +510,34 @@ class SmartScheduler:
         if not tasks:
             return ScheduleResult([], [], [], ["No pending tasks — you're all caught up! 🎉"], [], True)
 
-        scored = self._score_tasks(tasks, profile)
-        dag = DependencyGraph([st.task for st in scored])
+        scored        = self._score_tasks(tasks, profile)
+        dag           = DependencyGraph([st.task for st in scored])
+
+        # اضافه کردن score به هر task برای استفاده در _sort_by_dependency
+        for st in scored:
+            st.task["_score"] = st.score
+            
         scored_ordered = self._sort_by_dependency_graph(scored, dag)
-        recommendations, warnings, feasible = self._analyse(scored, profile)
         
-        sim_state = self._get_cached_sim_state()
-        today = date.today()
-        today_slots = sim_state.slots_by_date.get(today, [])
-        day_plans = self._build_day_plans()
+        # بازسازی scored بر اساس ترتیب جدید
+        task_to_scored = {st.task["id"]: st for st in scored}
+        scored = [task_to_scored[t.task["id"]] for t in scored_ordered if t.task["id"] in task_to_scored]
+        
+        # پاکسازی _score موقت
+        for st in scored:
+            st.task.pop("_score", None)
+            
+        recommendations, warnings, feasible = self._analyse(scored, profile)
+        today_slots   = self._build_today_slots(scored, profile, dag)
+        day_plans     = self._build_day_plans(scored, profile, dag)
 
         return ScheduleResult(
-            slots=today_slots,
-            day_plans=day_plans,
-            scored_tasks=scored_ordered,
-            recommendations=recommendations,
-            warnings=warnings,
-            feasibility_ok=feasible,
+            slots           = today_slots,
+            day_plans       = day_plans,
+            scored_tasks    = scored,
+            recommendations = recommendations,
+            warnings        = warnings,
+            feasibility_ok  = feasible,
         )
 
     def build_schedule(self) -> list:
@@ -535,16 +546,41 @@ class SmartScheduler:
     def build_slots_for_date(self, target: date) -> List[dict]:
         profile = self.get_profile()
         if target.weekday() not in profile.work_days: return []
+        tasks = self.db.get_schedulable_tasks()
+        if not tasks: return []
+
+        today = date.today()
+        if target <= today:
+            scored = self._score_tasks(tasks, profile)
+            dag = DependencyGraph([st.task for st in scored])
+            return self._build_today_slots(scored, profile, dag)
+
         sim = self._get_cached_sim_state()
         return sim.slots_by_date.get(target, [])
 
     def build_slots_for_date_range(self, dates: List[date]) -> Dict[date, List[dict]]:
         profile = self.get_profile()
+        tasks = self.db.get_schedulable_tasks()
         result = {d: [] for d in dates}
-        sim = self._get_cached_sim_state()
-        for d in dates:
-            if d.weekday() in profile.work_days:
+        if not tasks: return result
+        
+        today = date.today()
+        work_dates = {d for d in dates if d.weekday() in profile.work_days}
+        today_dates = {d for d in work_dates if d <= today}
+        future_dates = {d for d in work_dates if d > today}
+        
+        if today_dates:
+            scored = self._score_tasks(tasks, profile)
+            dag = DependencyGraph([st.task for st in scored])
+            today_slots = self._build_today_slots(scored, profile, dag)
+            for d in today_dates:
+                result[d] = today_slots
+                
+        if future_dates:
+            sim = self._get_cached_sim_state()
+            for d in future_dates:
                 result[d] = sim.slots_by_date.get(d, [])
+                
         return result
 
     def get_navigable_work_days(self, around: date, window: int = 14) -> List[date]:
@@ -616,6 +652,13 @@ class SmartScheduler:
         self._sim_cache = SimStateCache(state=state, hash_val=hash_val)
         return state
 
+    def _build_today_slots(self, scored: List[ScoredTask], profile: UserProfile, dag: DependencyGraph, done_ids_override: set | None = None) -> List[dict]:
+        """Wrapper for today slots using advanced simulation logic."""
+        done_ids = done_ids_override if done_ids_override is not None else {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+        interleaver = InterleavingStrategy(profile, dag)
+        slots, _ = self._build_day_slots_internal(scored, profile, dag, done_ids, interleaver)
+        return slots
+
     def _build_day_slots_internal(self, scored: List[ScoredTask], profile: UserProfile, dag: DependencyGraph, done_ids: set, interleaver: InterleavingStrategy) -> Tuple[List[dict], Dict[str, int]]:
         cap_remaining = profile.capacity_minutes_per_day
         candidates = select_daily_candidates(scored, profile, dag, done_ids)
@@ -669,17 +712,111 @@ class SmartScheduler:
             
         return slots, consumed
 
-    def _build_day_plans(self) -> List[DayPlan]:
-        sim_state = self._get_cached_sim_state()
+    def _build_day_plans(self, scored: List[ScoredTask], profile: UserProfile, dag: DependencyGraph) -> List[DayPlan]:
+        """
+        Projects work across future working days using a simpler, greedy algorithm.
+        This provides the baseline 'Simple' view in the Day Plan stats tab,
+        contrasting with the advanced DiscreteEventSimulator.
+        """
+        import copy as _copy
+        task_queue = [[_copy.copy(st), st.remaining_min] for st in scored]
+        for entry in task_queue:
+            entry[0].task = _copy.copy(entry[0].task)
+
         day_plans = []
-        for d, slots in sorted(sim_state.slots_by_date.items()):
-            work_min = sum(s["duration"] for s in slots if s.get("type") == "work")
-            if work_min > 0:
-                task_ids = []
-                for s in slots:
-                    if s.get("type") == "work" and s.get("task_id") not in task_ids:
-                        task_ids.append(s["task_id"])
-                day_plans.append(DayPlan(date=d, slots=slots, work_min=work_min, task_ids=task_ids))
+        max_days = 100
+        done_ids = {t["id"] for t in self.db.get_all_tasks() if t.get("status") == "done"}
+
+        d = date.today()
+        work_days_scheduled = 0
+
+        while work_days_scheduled < max_days:
+            if not any(e[1] > 0 for e in task_queue):
+                break
+            if d.weekday() not in profile.work_days:
+                d += timedelta(days=1)
+                continue
+            work_days_scheduled += 1
+
+            plan = DayPlan(date=d)
+            cap = profile.capacity_minutes_per_day
+            rem_map = {e[0].task["id"]: e[1] for e in task_queue}
+
+            while cap > 0:
+                all_available = [e[0] for e in task_queue if rem_map.get(e[0].task["id"], 0) > 0]
+                if not all_available:
+                    break
+                
+                if profile.limit_cats_enabled:
+                    cat_best_score = {}
+                    for st in all_available:
+                        c = st.task.get('category', 'General')
+                        cat_best_score[c] = max(cat_best_score.get(c, 0), st.score)
+                    sorted_cats = sorted(cat_best_score.keys(), key=lambda c: cat_best_score[c], reverse=True)
+                    allowed = set(sorted_cats[:profile.max_categories_per_day])
+                    for tid in plan.task_ids:
+                        for st in all_available:
+                            if st.task["id"] == tid: allowed.add(st.task.get("category", "General"))
+                    all_available = [st for st in all_available if st.task.get("category", "General") in allowed]
+
+                candidates = []
+                for st in all_available:
+                    if profile.limit_tasks_enabled:
+                        if st.task["id"] not in plan.task_ids and len(set(plan.task_ids)) >= profile.max_tasks_per_day_cfg:
+                            continue
+                    preds = dag.get_predecessors(st.task['id'])
+                    if preds.issubset(done_ids):
+                        candidates.append(st)
+
+                if not candidates:
+                    break
+
+                st = candidates[0]
+                tid = st.task["id"]
+                rem = rem_map[tid]
+                
+                alloc = min(rem, cap)
+                n_slots = max(1, math.ceil(alloc / profile.work_slot_min))
+                
+                for i in range(n_slots):
+                    dur = min(profile.work_slot_min, rem - i * profile.work_slot_min, cap)
+                    if dur <= 0: break
+                    plan.slots.append({
+                        "type": "work",
+                        "task_id": tid,
+                        "task_title": st.task["title"],
+                        "duration": max(1, dur),
+                        "task_priority": st.task.get("priority", 2),
+                        "score": round(st.score, 2),
+                    })
+                    plan.work_min += dur
+                    cap -= dur
+                    
+                if tid not in plan.task_ids:
+                    plan.task_ids.append(tid)
+                rem_map[tid] = rem - alloc
+                
+                if rem_map[tid] <= 0:
+                    done_ids.add(tid)
+
+            for e in task_queue:
+                tid = e[0].task["id"]
+                if tid in rem_map:
+                    e[1] = rem_map[tid]
+
+            if plan.work_min > 0:
+                counts, seen = {}, {}
+                for s in plan.slots:
+                    tid = s["task_id"]
+                    counts[tid] = counts.get(tid, 0) + 1
+                for s in plan.slots:
+                    tid = s["task_id"]
+                    seen[tid] = seen.get(tid, 0) + 1
+                    s["slot_of_task"] = f"{seen[tid]}/{counts[tid]}"
+                day_plans.append(plan)
+                
+            d += timedelta(days=1)
+
         return day_plans
 
     def _score_tasks(self, tasks: list, profile: UserProfile) -> List[ScoredTask]:
