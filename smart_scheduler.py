@@ -344,15 +344,27 @@ class InterleavingStrategy:
             def pick_score(tid: str) -> float:
                 st = task_map[tid]
                 base = st.score
+                cat = st.task.get('category', 'General')
+                
+                diversity_boost = 0.0
+                if self.profile.min_distinct_cats_enabled:
+                    cats_started = {task_map[x].task.get('category', 'General') for x, _ in state.sequence}
+                    if len(cats_started) < self.profile.min_distinct_cats and cat not in cats_started:
+                        diversity_boost = 10000.0
+                elif self.profile.min_distinct_tasks_enabled:
+                    tasks_started = {x for x, _ in state.sequence}
+                    if len(tasks_started) < self.profile.min_distinct_tasks and tid not in tasks_started:
+                        diversity_boost = 10000.0
+
                 if tid == state.last_task_id: switch_factor = 0.0
                 elif tid == state.prev_task_id: switch_factor = 0.30
-                elif state.last_task_id: switch_factor = self._switch_cost(task_map[state.last_task_id].task.get('category', 'General'), st.task.get('category', 'General'))
+                elif state.last_task_id: switch_factor = self._switch_cost(task_map[state.last_task_id].task.get('category', 'General'), cat)
                 else: switch_factor = 0.10
                     
                 used_ratio = 1.0 - (state.total_cap / max(cap, 1))
                 arc_bonus = base * 0.15 * (1.0 - used_ratio) 
                 
-                return base * (1.0 - switch_factor) + arc_bonus
+                return base * (1.0 - switch_factor) + arc_bonus + diversity_boost
                 
             chosen = max(pool, key=pick_score)
             duration = min(self.profile.work_slot_min, state.remaining_budgets[chosen], state.total_cap)
@@ -771,11 +783,42 @@ class SmartScheduler:
                 if not candidates:
                     break
 
-                st = candidates[0]
-                tid = st.task["id"]
+                st_chosen = candidates[0]
+                if profile.min_distinct_cats_enabled:
+                    cats_in_plan = {s.get("task_category", "General") for s in plan.slots}
+                    if len(cats_in_plan) < profile.min_distinct_cats:
+                        for st in candidates:
+                            if st.task.get("category", "General") not in cats_in_plan:
+                                st_chosen = st
+                                break
+                elif profile.min_distinct_tasks_enabled:
+                    if len(set(plan.task_ids)) < profile.min_distinct_tasks:
+                        for st in candidates:
+                            if st.task["id"] not in plan.task_ids:
+                                st_chosen = st
+                                break
+
+                tid = st_chosen.task["id"]
                 rem = rem_map[tid]
                 
-                alloc = min(rem, cap)
+                cap_to_use = cap
+                if profile.min_distinct_cats_enabled:
+                    cats_in_plan = {s.get("task_category", "General") for s in plan.slots}
+                    cat_of_chosen = st_chosen.task.get("category", "General")
+                    cats_after = cats_in_plan | {cat_of_chosen}
+                    shortfall = max(0, profile.min_distinct_cats - len(cats_after))
+                    if shortfall > 0:
+                        cap_to_use = min(cap_to_use, cap - shortfall * profile.work_slot_min)
+                        cap_to_use = max(profile.work_slot_min, cap_to_use)
+                
+                if profile.min_distinct_tasks_enabled:
+                    tasks_after = set(plan.task_ids) | {st_chosen.task["id"]}
+                    shortfall = max(0, profile.min_distinct_tasks - len(tasks_after))
+                    if shortfall > 0:
+                        cap_to_use = min(cap_to_use, cap - shortfall * profile.work_slot_min)
+                        cap_to_use = max(profile.work_slot_min, cap_to_use)
+
+                alloc = min(rem, cap_to_use)
                 n_slots = max(1, math.ceil(alloc / profile.work_slot_min))
                 
                 for i in range(n_slots):
@@ -784,10 +827,11 @@ class SmartScheduler:
                     plan.slots.append({
                         "type": "work",
                         "task_id": tid,
-                        "task_title": st.task["title"],
+                        "task_title": st_chosen.task["title"],
                         "duration": max(1, dur),
-                        "task_priority": st.task.get("priority", 2),
-                        "score": round(st.score, 2),
+                        "task_priority": st_chosen.task.get("priority", 2),
+                        "task_category": st_chosen.task.get("category", "General"),
+                        "score": round(st_chosen.score, 2),
                     })
                     plan.work_min += dur
                     cap -= dur
