@@ -19,9 +19,9 @@ DEFAULT_CONFIG = {
     "slots_before_long_break":   4,
     "work_hours_per_day":        8,
     "work_days":          [0,1,2,3,4],
-    "theme":                 "dark",
-    "widget_position":     [50, 50],
-    "widget_opacity":           0.92,
+    "theme":                 "light",
+    "widget_position":     [1194, 128],
+    "widget_opacity":           1.0,
     "sound_enabled":            True,
     "notify_before_deadline":    30,
     "learning_enabled":         True,
@@ -29,9 +29,10 @@ DEFAULT_CONFIG = {
     "category_order":      [],          # ترتیب دستی کتگوری‌ها (خالی = alphabetical)
     "category_sort_mode":  "custom",    # custom | excluded | most_tasks | fewest_tasks | alpha
     # Widget appearance
-    "ui_scale":             1.0,
+    "ui_scale":             1.7,
     "widget_always_on_top": True,
-    "widget_transparent_bg": True,
+    "widget_transparent_bg": False,
+    "mini_widget_position": [1352, 210],
     # Sound events (value: "builtin:<fname>" | "system:asterisk" | "file:C:/path.wav" | "mute")
     # NOTE: "builtin:" prefix means a built-in wav whose path is resolved at runtime
     #       via get_sounds_dir() — stays valid even after exe is moved/reinstalled.
