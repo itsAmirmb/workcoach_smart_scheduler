@@ -4,13 +4,13 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QTimer, QPoint, pyqtSignal, QObject, QRectF, QVariantAnimation, QEasingCurve, QPropertyAnimation
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QFont, QBrush
-from db_manager import DatabaseManager
-from timer_engine import TimerEngine
-from date_utils import fmt_datetime
+from core.db_manager import DatabaseManager
+from core.timer_engine import TimerEngine
+from core.date_utils import fmt_datetime
 
 from PyQt5.QtCore import QEvent, QPoint
 from PyQt5.QtWidgets import QToolTip
-from theme import Theme
+from core.theme import Theme
 
 DRAG_THRESHOLD = 5              # آستانه حرکت (پیکسل)
 

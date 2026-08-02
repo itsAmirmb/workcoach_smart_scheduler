@@ -20,8 +20,8 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt
 
-from theme import Theme
-from import_export import export_data, import_data
+from core.theme import Theme
+from core.import_export import export_data, import_data
 
 
 class SettingsMixin:
@@ -33,7 +33,7 @@ class SettingsMixin:
     # ── Settings Tab ──────────────────────────────────────────────────────────
 
     def _build_settings_tab(self) -> QWidget:
-        from sound_manager import SoundManager, SYSTEM_SOUND_LABELS, DEFAULT_SOUNDS, get_builtin_sound, BUILTIN_WAV_NAMES
+        from core.sound_manager import SoundManager, SYSTEM_SOUND_LABELS, DEFAULT_SOUNDS, get_builtin_sound, BUILTIN_WAV_NAMES
 
         w = QWidget()
         outer = QVBoxLayout(w)
@@ -149,7 +149,7 @@ class SettingsMixin:
 
         BUILTIN_SOUNDS = list(SYSTEM_SOUND_LABELS.items())
 
-        from sound_manager import get_sounds_dir, BUILTIN_WAV_NAMES
+        from core.sound_manager import get_sounds_dir, BUILTIN_WAV_NAMES
         for ev_key, fname in BUILTIN_WAV_NAMES.items():
             wav_path = get_sounds_dir() / fname
             if wav_path.exists():

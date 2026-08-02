@@ -5,7 +5,7 @@ debug_scheduler.py
 
 این ماژول رو از ManagementPanel.__init__  فراخوانی کن:
 
-    from debug_scheduler import dump_scheduler_debug
+    from debug.debug_scheduler import dump_scheduler_debug
     dump_scheduler_debug(self.db, self.scheduler)
 
 یه فایل  debug_scheduler_<timestamp>.txt  داخل  data/debug_logs/  می‌سازه.
@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from db_manager import DatabaseManager
-    from smart_scheduler import SmartScheduler
+    from core.db_manager import DatabaseManager
+    from core.smart_scheduler import SmartScheduler
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -52,7 +52,7 @@ def dump_scheduler_debug(db, scheduler, output_dir=None):
 
     if output_dir is None:
         try:
-            from db_manager import DATA_DIR
+            from core.db_manager import DATA_DIR
             output_dir = DATA_DIR.parent / "debug_logs"
         except Exception:
             output_dir = Path("debug_logs")

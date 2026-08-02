@@ -20,8 +20,8 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QTimer, QPoint
 
-from theme import Theme
-from task_components import (
+from core.theme import Theme
+from ui.task_components import (
     GROUP_ACCENT_COLORS,
     CategoryGroupWidget,
     CategoryManagerDialog, TaskDialog,

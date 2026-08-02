@@ -10,7 +10,7 @@ Best-practice ذخیره و بازیابی وضعیت سشن کاری.
   - اگه resume نشد یا کاربر رد کرد → فایل پاک می‌شه
 
 استفاده:
-    from session_persistence import SessionPersistence
+    from core.session_persistence import SessionPersistence
 
     # در TimerEngine یا widget:
     persistence = SessionPersistence(db._dir)

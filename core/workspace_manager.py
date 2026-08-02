@@ -26,10 +26,10 @@ import json
 import shutil
 from pathlib import Path
 from datetime import datetime
-from db_manager import DatabaseManager
+from core.db_manager import DatabaseManager
 
 
-GLOBAL_DATA_DIR = Path(__file__).parent / "data"
+GLOBAL_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 WORKSPACES_DIR  = GLOBAL_DATA_DIR / "workspaces"
 GLOBAL_FILE     = GLOBAL_DATA_DIR / "global.json"
 

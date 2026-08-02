@@ -4,7 +4,7 @@ date_utils.py
 توابع کمکی برای نمایش تاریخ میلادی یا شمسی بر اساس تنظیمات کاربر.
 
 استفاده:
-    from date_utils import fmt_date, fmt_datetime, is_jalali_enabled
+    from core.date_utils import fmt_date, fmt_datetime, is_jalali_enabled
 
     fmt_date(db, some_date)          → "۱۴۰۵/۰۳/۲۱"  یا  "2026-06-11"
     fmt_datetime(db, some_datetime)  → "۱۴۰۵/۰۳/۲۱ ۱۴:۳۰"  یا  "2026-06-11 14:30"

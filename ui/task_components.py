@@ -1,5 +1,5 @@
 from datetime import datetime
-from date_utils import fmt_datetime
+from core.date_utils import fmt_datetime
 from PyQt5.QtWidgets import (
      QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QDialog, QLineEdit, QSpinBox,
@@ -10,9 +10,9 @@ from PyQt5.QtWidgets import (
     QAbstractItemView, QTabWidget, QSizePolicy,
 )
 from PyQt5.QtCore import Qt, QDateTime
-from db_manager import DatabaseManager
-from theme import Theme
-from base_dialog import BaseDialog
+from core.db_manager import DatabaseManager
+from core.theme import Theme
+from ui.base_dialog import BaseDialog
 
 PRIORITY_MAP    = {1:"🟢 Low", 2:"🔵 Medium", 3:"🟠 High", 4:"🔴 Urgent"}
 def PRIORITY_COLORS() -> dict: return Theme.priority_colors()
@@ -277,7 +277,7 @@ class TaskRowWidget(QFrame):
         self.panel._load_tasks()
 
     def _edit_deadline_popup(self, task: dict, task_id: str):
-        from date_utils import is_jalali_enabled
+        from core.date_utils import is_jalali_enabled
         from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel
         db = self.panel.db
 
@@ -396,7 +396,7 @@ class TaskRowWidget(QFrame):
         self.panel._load_tasks()   # یا فقط به‌روزرسانی همین ردیف
 
     def _edit_progress_popup(self, task: dict, task_id: str):
-        from session_review import SessionReviewDialog
+        from ui.session_review import SessionReviewDialog
         dlg = SessionReviewDialog(
             self.panel.db,
             worked_task_ids=[task_id],
@@ -933,7 +933,7 @@ class TaskDialog(BaseDialog):
             self.inp_priority.addItem(v, k)
         self.inp_priority.setCurrentIndex(1)
 
-        from date_utils import is_jalali_enabled
+        from core.date_utils import is_jalali_enabled
         self._use_jalali = is_jalali_enabled(self.db)
 
         self.inp_deadline = QDateTimeEdit(QDateTime.currentDateTime())

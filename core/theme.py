@@ -5,7 +5,7 @@ Centralized theme system for WorkCoach.
 
 Usage
 ─────
-    from theme import Theme
+    from core.theme import Theme
 
     # One-time init (reads db.get_config()["theme"])
     Theme.apply(db)

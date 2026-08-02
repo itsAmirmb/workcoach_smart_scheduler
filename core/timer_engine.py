@@ -13,9 +13,9 @@ import threading
 import time
 import uuid
 from datetime import datetime
-from db_manager import DatabaseManager
-from smart_scheduler import SmartScheduler as Scheduler
-from event_logger import EventLogger, E
+from core.db_manager import DatabaseManager
+from core.smart_scheduler import SmartScheduler as Scheduler
+from core.event_logger import EventLogger, E
 
 
 class TimerEngine:

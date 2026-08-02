@@ -11,7 +11,7 @@ Tabs:
 
 from __future__ import annotations
 from datetime import datetime
-from date_utils import fmt_date, fmt_datetime as _fmt_dt_jalali
+from core.date_utils import fmt_date, fmt_datetime as _fmt_dt_jalali
 
 from PyQt5.QtCore    import Qt
 from PyQt5.QtGui     import QFont, QColor
@@ -21,10 +21,10 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem, QHeaderView, QComboBox,
 )
 
-from event_logger  import EventLogger, PAUSE_REASON_LABELS
-from report_engine import ReportEngine, SessionReport, SessionSummary
-from theme import Theme
-from base_dialog import BaseDialog
+from core.event_logger  import EventLogger, PAUSE_REASON_LABELS
+from core.report_engine import ReportEngine, SessionReport, SessionSummary
+from core.theme import Theme
+from ui.base_dialog import BaseDialog
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Style helpers

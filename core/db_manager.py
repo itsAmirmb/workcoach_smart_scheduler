@@ -8,9 +8,9 @@ import json
 import uuid
 from datetime import datetime
 from pathlib import Path
-from event_logger import EventLogger
+from core.event_logger import EventLogger
 
-DATA_DIR = Path(__file__).parent / "data"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 DEFAULT_CONFIG = {
     "work_slot_minutes":        25,
@@ -105,7 +105,7 @@ class DatabaseManager:
         - اگه مقدار فعلی "mute" باشه → دست نزن (کاربر خاموشش کرده)
         """
         try:
-            from sound_manager import get_sounds_dir, BUILTIN_WAV_NAMES
+            from core.sound_manager import get_sounds_dir, BUILTIN_WAV_NAMES
         except ImportError:
             return
 

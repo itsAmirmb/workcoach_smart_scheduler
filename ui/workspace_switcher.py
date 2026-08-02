@@ -16,9 +16,9 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, pyqtSignal, QRectF
 from PyQt5.QtGui import QFont, QColor, QPainter, QPainterPath
 
-from workspace_manager import WorkspaceManager
-from theme import Theme
-from base_dialog import BaseDialog
+from core.workspace_manager import WorkspaceManager
+from core.theme import Theme
+from ui.base_dialog import BaseDialog
 
 
 

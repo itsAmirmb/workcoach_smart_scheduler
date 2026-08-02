@@ -10,15 +10,15 @@ from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QMess
 from PyQt5.QtGui import QIcon
 from PyQt5.QtCore import Qt, QSharedMemory
 
-from workspace_manager    import WorkspaceManager
-from db_manager           import DatabaseManager
-from smart_scheduler      import SmartScheduler
-from timer_engine         import TimerEngine
-from widget               import DesktopWidget
-from panel                import ManagementPanel
-from theme                import Theme
-from session_persistence  import SessionPersistence, restore_engine
-from date_utils           import fmt_datetime as _fmt_dt
+from core.workspace_manager    import WorkspaceManager
+from core.db_manager           import DatabaseManager
+from core.smart_scheduler      import SmartScheduler
+from core.timer_engine         import TimerEngine
+from ui.widget               import DesktopWidget
+from ui.panel                import ManagementPanel
+from core.theme                import Theme
+from core.session_persistence  import SessionPersistence, restore_engine
+from core.date_utils           import fmt_datetime as _fmt_dt
 
 
 
@@ -95,7 +95,7 @@ class WorkCoachApp:
     # ── LOG_Menu ───────────────────────────────────────────────
 
     def _open_logs(self):
-        from session_log_dialog import SessionLogDialog
+        from ui.session_log_dialog import SessionLogDialog
         SessionLogDialog(self.db.event_logger, db=self.db, parent=self.widget).exec_()
 
     # ── Boot / Switch workspace ───────────────────────────────────────────────
@@ -230,7 +230,7 @@ class WorkCoachApp:
     # ── Workspace Switcher ────────────────────────────────────────────────────
 
     def _open_switcher(self):
-        from workspace_switcher import WorkspaceSwitcher
+        from ui.workspace_switcher import WorkspaceSwitcher
         dlg = WorkspaceSwitcher(self.wm, parent=self.widget)
         dlg.workspace_switched.connect(self._switch_workspace)
         dlg.exec_()
@@ -247,11 +247,11 @@ class WorkCoachApp:
     # ── Other ─────────────────────────────────────────────────────────────────
 
     def _run_setup(self):
-        from planner_setup_dialog import PlannerSetupDialog
+        from ui.planner_setup_dialog import PlannerSetupDialog
         PlannerSetupDialog(self.db, parent=self.widget).exec_()
 
     def _open_analysis(self):
-        from planner_setup_dialog import RecommendationDialog
+        from ui.planner_setup_dialog import RecommendationDialog
         RecommendationDialog(self.scheduler.build_full_schedule(), db=self.db, parent=self.widget).exec_()
 
     def _start(self):

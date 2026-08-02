@@ -16,9 +16,9 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
-from db_manager import DatabaseManager
-from theme import Theme
-from base_dialog import BaseDialog
+from core.db_manager import DatabaseManager
+from core.theme import Theme
+from ui.base_dialog import BaseDialog
 
 PRIORITY_LABELS = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent"}
 

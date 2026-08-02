@@ -27,7 +27,7 @@ def get_sounds_dir() -> Path:
         # حالت exe — PyInstaller همه چیز رو در _MEIPASS می‌ذاره
         base = Path(sys._MEIPASS)
     else:
-        base = Path(__file__).parent
+        base = Path(__file__).resolve().parent.parent
     return base / "sounds"
 
 # اسامی فایل‌های built-in برای هر رویداد

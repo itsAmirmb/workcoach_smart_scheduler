@@ -11,11 +11,11 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QTimer, QPoint, pyqtSignal, QObject, QRectF
 from PyQt5.QtGui import QColor, QPainter, QPainterPath
-from db_manager import DatabaseManager
-from timer_engine import TimerEngine
-from mini_widget import MiniWidget
-from reward_player import RewardPlayer
-from theme import Theme
+from core.db_manager import DatabaseManager
+from core.timer_engine import TimerEngine
+from ui.mini_widget import MiniWidget
+from core.reward_player import RewardPlayer
+from core.theme import Theme
 
 # def _play_system_sound(name: str):
 #     """Module-level — safe to call from any thread."""
@@ -60,7 +60,7 @@ class DesktopWidget(QWidget):
         self._drag_pos      = QPoint()
 
         # ── 1. SoundManager (must be first — methods use it) ─────────────────
-        from sound_manager import SoundManager
+        from core.sound_manager import SoundManager
         self._snd = SoundManager(db)
 
         self._reward = RewardPlayer()
@@ -140,7 +140,7 @@ class DesktopWidget(QWidget):
 
         # Workspace bar
         if self.wm:
-            from workspace_switcher import WorkspaceBar
+            from ui.workspace_switcher import WorkspaceBar
             self.ws_bar = WorkspaceBar(self.wm, parent=self)
             self.ws_bar.switch_requested.connect(lambda: self.ws_callback() if self.ws_callback else None)
             header.addWidget(self.ws_bar)
@@ -326,7 +326,7 @@ class DesktopWidget(QWidget):
         self.btn_reward.setVisible(False)
 
     def _show_review(self):
-        from session_review import SessionReviewDialog
+        from ui.session_review import SessionReviewDialog
         dlg = SessionReviewDialog(
             db              = self.db,
             worked_task_ids = self.engine.get_worked_tasks(),
@@ -374,7 +374,7 @@ class DesktopWidget(QWidget):
 
 
     def _open_slot_order(self):
-        from slot_order_dialog import SlotOrderDialog
+        from ui.slot_order_dialog import SlotOrderDialog
         schedule = self.engine.schedule if self.engine.state in ("running","paused") \
                    else self.engine.scheduler.build_schedule()
         if not schedule:
@@ -394,7 +394,7 @@ class DesktopWidget(QWidget):
             self._apply_state("paused")
 
         elif self.engine.state == "paused":
-            from pause_reason_dialog import PauseReasonDialog, should_ask_pause_reason
+            from ui.pause_reason_dialog import PauseReasonDialog, should_ask_pause_reason
 
             # دریافت اطلاعات pause جاری (قبل از resume)
             dur_sec = self.engine.current_pause_duration_sec

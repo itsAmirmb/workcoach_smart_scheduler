@@ -21,8 +21,8 @@ from PyQt5.QtWidgets import (
     QLabel, QPushButton, QInputDialog,
 )
 
-from event_logger import PAUSE_REASONS
-from theme import Theme
+from core.event_logger import PAUSE_REASONS
+from core.theme import Theme
 
 
 

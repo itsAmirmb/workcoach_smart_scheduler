@@ -6,14 +6,14 @@ Base classes for frameless windows/dialogs in WorkCoach.
 Usage
 ─────
     # به جای QDialog:
-    from base_dialog import BaseDialog
+    from ui.base_dialog import BaseDialog
     class MyDialog(BaseDialog):
         def __init__(self, parent=None):
             super().__init__(parent, title="My Dialog", icon="🎯")
             # بقیه init...
 
     # به جای QMainWindow:
-    from base_dialog import BaseMainWindow
+    from ui.base_dialog import BaseMainWindow
     class MyWindow(BaseMainWindow):
         def __init__(self, parent=None):
             super().__init__(parent, title="My Window", icon="🧠")
@@ -33,7 +33,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
 )
 from PyQt5.QtCore import Qt
-from theme import Theme
+from core.theme import Theme
 
 
 # ─────────────────────────────────────────────────────────────────────────────

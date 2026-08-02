@@ -12,7 +12,7 @@ Changes v5:
 from __future__ import annotations
 import copy, random
 from datetime import date, timedelta
-from date_utils import fmt_day_header
+from core.date_utils import fmt_day_header
 from typing import Dict, List, Optional
 
 from PyQt5.QtWidgets import (
@@ -23,9 +23,9 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor
 
-from planner_setup_dialog import PlannerSetupDialog
-from theme import Theme
-from base_dialog import BaseDialog
+from ui.planner_setup_dialog import PlannerSetupDialog
+from core.theme import Theme
+from ui.base_dialog import BaseDialog
 
 
 def PRIORITY_COLORS() -> dict:

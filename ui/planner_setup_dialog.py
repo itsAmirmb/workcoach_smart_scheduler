@@ -7,7 +7,7 @@ Two dialogs:
 """
 
 from datetime import date, timedelta
-from date_utils import fmt_day_header, fmt_deadline_str
+from core.date_utils import fmt_day_header, fmt_deadline_str
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QSpinBox, QDoubleSpinBox, QCheckBox, QSlider, QFrame,
@@ -17,10 +17,10 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 
-from db_manager import DatabaseManager
-from smart_scheduler import SmartScheduler, UserProfile, ScheduleResult
-from theme import Theme
-from base_dialog import BaseDialog
+from core.db_manager import DatabaseManager
+from core.smart_scheduler import SmartScheduler, UserProfile, ScheduleResult
+from core.theme import Theme
+from ui.base_dialog import BaseDialog
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Planner Setup Dialog

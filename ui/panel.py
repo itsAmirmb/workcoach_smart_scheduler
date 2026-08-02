@@ -17,13 +17,13 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QPixmap
 
-from db_manager import DatabaseManager
-from smart_scheduler import SmartScheduler
-from theme import Theme
+from core.db_manager import DatabaseManager
+from core.smart_scheduler import SmartScheduler
+from core.theme import Theme
 
-from panel_tasks_mixin    import TasksMixin
-from panel_stats_mixin    import StatsMixin
-from panel_settings_mixin import SettingsMixin
+from ui.panel_tasks_mixin    import TasksMixin
+from ui.panel_stats_mixin    import StatsMixin
+from ui.panel_settings_mixin import SettingsMixin
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -38,7 +38,7 @@ class ManagementPanel(TasksMixin, StatsMixin, SettingsMixin, QMainWindow):
         Theme.apply(db)
         self.scheduler  = scheduler or SmartScheduler(db)
         if self.db.get_config().get("debug_enabled", False):
-            from debug_scheduler import dump_scheduler_debug
+            from debug.debug_scheduler import dump_scheduler_debug
             dump_scheduler_debug(self.db, self.scheduler)
         self.widget_ref = widget_ref
         self._group_widgets: list = []
@@ -140,7 +140,7 @@ class ManagementPanel(TasksMixin, StatsMixin, SettingsMixin, QMainWindow):
     # ── Logs Tab ──────────────────────────────────────────────────────────────
 
     def _build_logs_tab(self) -> QWidget:
-        from session_log_dialog import build_session_log_widget
+        from ui.session_log_dialog import build_session_log_widget
         self._logs_widget = build_session_log_widget(self.db.event_logger, db=self.db, parent=self)
         return self._logs_widget
 

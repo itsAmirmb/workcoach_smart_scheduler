@@ -24,8 +24,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
 
-from date_utils import fmt_date, fmt_datetime, fmt_deadline_str, fmt_day_header
-from theme import Theme
+from core.date_utils import fmt_date, fmt_datetime, fmt_deadline_str, fmt_day_header
+from core.theme import Theme
 
 
 class StatsMixin:
@@ -471,7 +471,7 @@ class StatsMixin:
         return w
 
     def _open_setup(self):
-        from planner_setup_dialog import PlannerSetupDialog
+        from ui.planner_setup_dialog import PlannerSetupDialog
         PlannerSetupDialog(self.db, parent=self).exec_()
 
     def _write_debug_log(self, profile):

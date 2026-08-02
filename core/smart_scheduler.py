@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 
 # Assuming db_manager has DatabaseManager interface
-from db_manager import DatabaseManager
+from core.db_manager import DatabaseManager
 
 
 # ── Constants & Enums ─────────────────────────────────────────────────────────

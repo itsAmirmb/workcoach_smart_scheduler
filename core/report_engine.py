@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime   import datetime, timedelta
 from typing     import Optional
 
-from event_logger import EventLogger, E
+from core.event_logger import EventLogger, E
 
 
 # ─────────────────────────────────────────────────────────────────────────────
